@@ -9,6 +9,7 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/MaksymTaran25/TokenUsageMonitor/actions/workflows/ci.yml"><img src="https://github.com/MaksymTaran25/TokenUsageMonitor/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
   <a href="https://github.com/MaksymTaran25/TokenUsageMonitor/releases/latest"><img src="https://img.shields.io/github/v/release/MaksymTaran25/TokenUsageMonitor?label=release&logo=github" /></a>
   <img src="https://img.shields.io/badge/macOS-14.0%2B-blue?logo=apple" />
   <img src="https://img.shields.io/badge/Swift-5.9-orange?logo=swift" />
@@ -107,36 +108,87 @@ Or open in Xcode manually:
 
 After launching, add widgets by right-clicking the desktop → **Edit Widgets** → search "Token Usage Monitor".
 
+## How It Works
+
+```
+ macOS Keychain ──────────► OAuthManager ──► UsageAPI ──► GET /api/oauth/usage
+ (Claude Code's sign-in)                                   quota buckets: session, weekly
+                                                                     │
+ ~/.claude/projects/**/*.jsonl ──► UsageParser ──────────────────────┤
+ (Claude Code transcripts)         de-duplicate, aggregate by model  │
+                                                                     ▼
+                                                               DataManager
+                                                    refresh timer, 429 backoff, state
+                                                        │                  │
+                                                        ▼                  ▼
+                                               menu bar popover     widget-data.json
+                                                                           │
+                                                                           ▼
+                                                                    WidgetKit widgets
+```
+
+1. **Credentials** come from the Keychain item Claude Code already maintains, so there is no token to paste in. Access is read-only: the app never refreshes, replaces or deletes them.
+2. **Rate limits** come from Anthropic's OAuth usage endpoint (`/api/oauth/usage`), polled every 5 minutes by default, with exponential backoff after a 429.
+3. **Token counts** come from Claude Code's local JSONL transcripts in `~/.claude/projects/`.
+4. **Widgets** read a snapshot the app writes into the widget extension's own sandbox container. That avoids App Groups, which need a paid Apple Developer account.
+
+### Counting tokens accurately
+
+Adding up every `usage` object in the transcripts gives a number about three times too high. Claude Code writes one line per content block of a response (a text block, each tool call, and so on), every one of those lines repeats the usage of the whole response, and resuming a session copies earlier lines into a new file.
+
+The parser therefore counts each response once, keyed on `message.id` + `requestId`, and keeps the final count when a streamed response was logged with a partial one first. Totals are input + output + cache-write + cache-read tokens.
+
+The transcripts also grow into gigabytes, nearly all of it conversation content. Files are memory-mapped, scanned for lines that mention `"usage"`, and only those lines reach the JSON decoder; one pass serves both the selected window and the 30-day summary. On a 1.9 GB log directory (Apple M5 Max) a refresh went from 26 s and 2.7 GB of memory to 3.5 s and 0.5 GB.
+
+### Privacy
+
+- Reads: the access token from Claude Code's Keychain item (never written to), and the transcripts under `~/.claude/projects/`. Only the token counts are kept; message content is not stored, logged or sent anywhere.
+- Sends: that token to Anthropic's own usage endpoint, and nothing to anyone else. The only other requests are the update check and update download, both from this repository on GitHub.
+- No analytics, no third-party dependencies.
+
 ## Project Structure
 
 ```
-TokenUsageMonitor/
-├── Shared/
-│   └── UsageData.swift              # Models shared between app and widgets
-├── TokenUsageMonitor/
-│   ├── TokenUsageMonitorApp.swift   # App entry point (MenuBarExtra)
-│   ├── MenuBarView.swift            # Menu bar popover UI
-│   ├── DataManager.swift            # State management and refresh logic
-│   ├── UsageAPI.swift               # Anthropic OAuth usage endpoint
-│   ├── UsageParser.swift            # Local JSONL log parser
-│   ├── OAuthManager.swift           # Keychain credential loading
-│   ├── SettingsManager.swift        # User preferences persistence
-│   ├── AgentWatchersService.swift   # Claude session detection and process management
-│   └── AgentWatchersView.swift      # Floating agent watchers panel UI
-├── TokenUsageMonitorWidgetExtension/
-│   ├── TokenUsageMonitorWidget.swift # Widget definitions and timeline
-│   └── WidgetViews.swift            # Small/medium/large widget UIs
-├── project.yml                       # XcodeGen project config
-├── build.sh                          # Build and package script
-└── generate.sh                       # Xcode project generation
+Shared/                              # Compiled into the app, the widget and the tests
+├── UsageData.swift                  # Models and pure helpers
+├── Constants.swift
+└── AppLogger.swift                  # OSLog categories
+TokenUsageMonitor/                   # Menu bar app
+├── TokenUsageMonitorApp.swift       # Entry point (MenuBarExtra)
+├── DataManager.swift                # Refresh loop, backoff, published state
+├── UsageAPI.swift                   # Usage endpoint client and response decoding
+├── UsageParser.swift                # Transcript scanner and aggregation
+├── OAuthManager.swift               # Credential loading (Keychain, then file fallback)
+├── OAuthCredentials.swift           # Decoding Claude Code's credentials document
+├── KeychainStore.swift              # Read-only Keychain access through /usr/bin/security
+├── MenuBarView.swift                # Popover UI
+├── SettingsManager.swift            # Preferences
+├── NotificationService.swift        # Threshold notifications
+├── UpdateService.swift              # Update check and install
+├── AgentWatchersService.swift       # Detects running Claude Code sessions
+└── AgentWatchersView.swift
+TokenUsageMonitorWidgetExtension/    # Small, medium, large and weekly widgets
+TokenUsageMonitorTests/              # Unit tests (no network, no Keychain)
+project.yml                          # XcodeGen project definition
+build.sh                             # Release build and DMG packaging
 ```
 
-## How It Works
+## Development
 
-1. **OAuth credentials** are read from the macOS Keychain (stored by Claude Code CLI) - no manual token setup required
-2. **Rate limit data** is fetched from Anthropic's internal OAuth usage endpoint (`/api/oauth/usage`)
-3. **Token breakdown** is parsed from Claude Code's local JSONL conversation logs in `~/.claude/projects/`
-4. Data is shared between the menu bar app and widgets via the widget extension's sandbox container - no Apple Developer account required
+The Xcode project is generated from `project.yml`, so there is no `.xcodeproj` in the repository.
+
+```bash
+brew install xcodegen
+./generate.sh                        # generate the project and open Xcode
+```
+
+Run the tests from the command line (this is what CI runs on every push):
+
+```bash
+xcodegen generate && xcodebuild test -scheme TokenUsageMonitor -destination 'platform=macOS' -only-testing:TokenUsageMonitorTests CODE_SIGNING_ALLOWED=NO
+```
+
+The suite covers the transcript parser (de-duplication, windows, malformed input), every usage-response shape the endpoint has returned, credentials decoding, and version comparison. It uses temporary directories and fixture JSON, so it needs no Claude account.
 
 ## Troubleshooting
 
@@ -157,8 +209,11 @@ Make sure `~/.claude/projects/` exists and contains JSONL conversation logs. The
 **Widgets stop updating**
 macOS may suspend widget timelines to save power. Open the main app to trigger a manual refresh, which also calls `WidgetCenter.shared.reloadAllTimelines()`.
 
-**Build fails with provisioning error**
-If building from source, open `project.yml` and set `DEVELOPMENT_TEAM` to your own Apple Developer team ID, or remove the line entirely for local development.
+**`build.sh` stops with "DEVELOPMENT_TEAM is not set"**
+The release script signs the app, so it needs your Apple team ID: `DEVELOPMENT_TEAM=<your-team-id> ./build.sh`. To just run the app locally, use `./generate.sh` and press Cmd + R in Xcode instead.
+
+**Token totals dropped after updating**
+Versions up to 1.2.0 counted each response several times (see [Counting tokens accurately](#counting-tokens-accurately)). The lower number is the correct one.
 
 ---
 

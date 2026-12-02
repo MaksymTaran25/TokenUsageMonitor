@@ -31,26 +31,11 @@ Press `Cmd+R` in Xcode to build and run.
 
 ## Project structure
 
-```
-Shared/                          # Code shared between app and widget
-  UsageData.swift                # All data models + shared utilities
+See [Project Structure](README.md#project-structure) in the README. The short version:
 
-TokenUsageMonitor/               # Main app
-  TokenUsageMonitorApp.swift     # App entry point
-  MenuBarView.swift              # Menu bar popover UI
-  DataManager.swift              # State management and refresh logic
-  UsageAPI.swift                 # Anthropic OAuth usage endpoint
-  UsageParser.swift              # Local JSONL log parser
-  OAuthManager.swift             # Keychain credential loading
-  SettingsManager.swift          # User preferences persistence
-
-TokenUsageMonitorWidgetExtension/
-  TokenUsageMonitorWidget.swift  # Widget timeline provider
-  WidgetViews.swift              # Small / medium / large widget UI
-
-TokenUsageMonitorTests/
-  UsageDataTests.swift           # Unit tests for shared models
-```
+- `Shared/` is compiled into the app, the widget extension and the tests. Keep it free of UI and of anything a sandboxed widget cannot do.
+- `TokenUsageMonitor/` is the menu bar app. Logic that can be tested without the network or the Keychain lives in its own file (`UsageParser.swift`, `UsageAPI.swift`, `OAuthCredentials.swift`) and is listed under the test target in `project.yml`.
+- `TokenUsageMonitorTests/` holds the unit tests.
 
 ## Running tests
 
@@ -64,14 +49,15 @@ xcodebuild test \
   CODE_SIGNING_ALLOWED=NO
 ```
 
-Or press `Cmd+U` in Xcode.
+Or press `Cmd+U` in Xcode. CI runs the same command on every push and pull request, and fails if a test fails.
 
 ## Code style
 
 - Follow existing Swift conventions in the codebase
 - Keep files focused - don't add unrelated changes to a PR
 - No third-party dependencies - this project intentionally uses only Apple frameworks
-- Add unit tests for any new logic in `Shared/` or the parsing layer
+- Add unit tests for any new logic in `Shared/` or the parsing layer. Tests must not touch the network, the real Keychain or `~/.claude`
+- After adding a file, run `xcodegen generate`; never commit the generated `.xcodeproj`
 
 ## Submitting a PR
 
@@ -82,4 +68,4 @@ Or press `Cmd+U` in Xcode.
 
 ## License
 
-By contributing, you agree that your contributions will be licensed under the same [Source-Available License](LICENSE) as this project.
+By contributing, you agree that your contributions will be licensed under the same [MIT License](LICENSE) as this project.

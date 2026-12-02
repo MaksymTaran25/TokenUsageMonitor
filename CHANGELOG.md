@@ -4,7 +4,24 @@ All notable changes to Token Usage Monitor are documented here.
 
 ## [Unreleased]
 
-- Unit test suite for UsageParser and data models
+### Fixed
+- Token and message counts were about three times too high. Claude Code logs one line per content block of a response and each line repeats the whole response's usage; the parser now counts every response once (keyed on message id + request id) and uses the final count for streamed responses
+- Menu bar icon now appears reliably when the app is launched at login
+- The usage request sends a real `User-Agent` (app name, version and repository) instead of a placeholder
+- CI reported success even when tests failed; the workflow now fails on a failing test or build
+
+### Changed
+- Log parsing reads the transcripts once per refresh instead of twice, memory-maps them, and only decodes lines that carry usage. On a 1.9 GB log directory a refresh went from 26 s and 2.7 GB of memory to 3.5 s and 0.5 GB
+- Quota sections are named "Current session" and "Weekly limits", matching Claude's own labels
+- Extra usage can be shown as an optional section
+- Agent Watchers only lists real Claude Code sessions, once per project, instead of every process with "claude" in its name
+- Credentials are read without holding the refresh token in memory; if Claude Code's Keychain entry contains non-ASCII text it is now decoded correctly
+- The updater passes paths to its install step as arguments instead of writing a temporary script
+- App version is defined once in `project.yml`
+
+### Added
+- Unit tests for the parser, usage-response decoding, credentials decoding and version comparison (66 tests)
+- Widgets say "Open the app to sync" when they have no data, and the large widget flags data older than 15 minutes
 
 ---
 
