@@ -20,15 +20,24 @@ final class UsageParserTests: XCTestCase {
         try? FileManager.default.removeItem(at: tmpDir)
     }
 
-    private func write(_ lines: [String], to filename: String = "test.jsonl") throws -> URL {
+    @discardableResult
+    private func write(
+        _ lines: [String],
+        to filename: String = "test.jsonl",
+        separator: String = "\n"
+    ) throws -> URL {
         let url = tmpDir.appendingPathComponent(filename)
-        try lines.joined(separator: "\n").write(to: url, atomically: true, encoding: .utf8)
+        try lines.joined(separator: separator).write(to: url, atomically: true, encoding: .utf8)
         return url
     }
 
     // MARK: - Helpers for building JSONL lines
 
+    /// Builds one transcript line. Pass `id` (and optionally `requestId`) to mimic how
+    /// Claude Code tags every line that belongs to the same API response.
     private func jsonlEntry(
+        id: String? = nil,
+        requestId: String? = nil,
         model: String = "claude-opus-4-6",
         input: Int = 100,
         output: Int = 200,
@@ -37,8 +46,10 @@ final class UsageParserTests: XCTestCase {
         timestamp: Date = Date()
     ) -> String {
         let ts = ISO8601DateFormatter().string(from: timestamp)
+        let request = requestId.map { "\"requestId\":\"\($0)\"," } ?? ""
+        let message = id.map { "\"id\":\"\($0)\"," } ?? ""
         return """
-        {"timestamp":"\(ts)","message":{"model":"\(model)","usage":{"input_tokens":\(input),"output_tokens":\(output),"cache_creation_input_tokens":\(cacheCreation),"cache_read_input_tokens":\(cacheRead)}}}
+        {\(request)"timestamp":"\(ts)","message":{\(message)"model":"\(model)","usage":{"input_tokens":\(input),"output_tokens":\(output),"cache_creation_input_tokens":\(cacheCreation),"cache_read_input_tokens":\(cacheRead)}}}
         """
     }
 
@@ -191,6 +202,151 @@ final class UsageParserTests: XCTestCase {
         let result = parseUsage(hours: 24, directory: tmpDir)
         XCTAssertEqual(result.messageCount, 2)
         XCTAssertEqual(result.totalTokens,  600)
+    }
+
+    // MARK: - De-duplication
+    //
+    // Claude Code logs one line per content block and every line repeats the usage
+    // of the whole response, so the same message must only be counted once.
+
+    func testParseUsage_repeatedLinesForOneResponse_countedOnce() throws {
+        let line = jsonlEntry(id: "msg_1", requestId: "req_1", input: 100, output: 200)
+        try write([line, line, line])
+        let result = parseUsage(hours: 24, directory: tmpDir)
+        XCTAssertEqual(result.messageCount, 1)
+        XCTAssertEqual(result.totalTokens,  300)
+        XCTAssertEqual(result.byModel.first?.messageCount, 1)
+    }
+
+    func testParseUsage_streamedResponse_finalOutputCountWins() throws {
+        // Early lines of a streamed response carry a partial output count.
+        try write([
+            jsonlEntry(id: "msg_1", requestId: "req_1", input: 100, output: 1),
+            jsonlEntry(id: "msg_1", requestId: "req_1", input: 100, output: 250),
+            jsonlEntry(id: "msg_1", requestId: "req_1", input: 100, output: 40),
+        ])
+        let result = parseUsage(hours: 24, directory: tmpDir)
+        XCTAssertEqual(result.messageCount, 1)
+        XCTAssertEqual(result.outputTokens, 250)
+        XCTAssertEqual(result.totalTokens,  350)
+    }
+
+    func testParseUsage_sameResponseCopiedIntoAnotherFile_countedOnce() throws {
+        // Resuming a session copies earlier lines into the new session's file.
+        let line = jsonlEntry(id: "msg_1", requestId: "req_1", input: 100, output: 200)
+        try write([line], to: "original.jsonl")
+        try write([line, jsonlEntry(id: "msg_2", requestId: "req_2", input: 10, output: 20)], to: "resumed.jsonl")
+        let result = parseUsage(hours: 24, directory: tmpDir)
+        XCTAssertEqual(result.messageCount, 2)
+        XCTAssertEqual(result.totalTokens,  330)
+    }
+
+    func testParseUsage_differentResponses_countedSeparately() throws {
+        try write([
+            jsonlEntry(id: "msg_1", requestId: "req_1", input: 100, output: 200),
+            jsonlEntry(id: "msg_2", requestId: "req_2", input: 100, output: 200),
+            jsonlEntry(id: "msg_1", requestId: "req_9", input: 100, output: 200),
+        ])
+        let result = parseUsage(hours: 24, directory: tmpDir)
+        XCTAssertEqual(result.messageCount, 3)
+        XCTAssertEqual(result.totalTokens,  900)
+    }
+
+    func testParseUsage_linesWithoutMessageId_neverMerged() throws {
+        let line = jsonlEntry(input: 100, output: 200)
+        try write([line, line])
+        let result = parseUsage(hours: 24, directory: tmpDir)
+        XCTAssertEqual(result.messageCount, 2)
+        XCTAssertEqual(result.totalTokens,  600)
+    }
+
+    // MARK: - Several windows in one pass
+
+    func testParseUsageWindows_eachWindowGetsItsOwnTotals() throws {
+        let now = Date()
+        try write([
+            jsonlEntry(id: "a", input: 1,   output: 1,   timestamp: now.addingTimeInterval(-1 * 3600)),
+            jsonlEntry(id: "b", input: 10,  output: 10,  timestamp: now.addingTimeInterval(-30 * 3600)),
+            jsonlEntry(id: "c", input: 100, output: 100, timestamp: now.addingTimeInterval(-200 * 3600)),
+            jsonlEntry(id: "d", input: 999, output: 999, timestamp: now.addingTimeInterval(-800 * 3600)),
+        ])
+        let result = parseUsage(windows: [24, 168, 720], directory: tmpDir, now: now)
+
+        XCTAssertEqual(result.keys.sorted(), [24, 168, 720])
+        XCTAssertEqual(result[24]?.totalTokens,   2)
+        XCTAssertEqual(result[168]?.totalTokens,  22)
+        XCTAssertEqual(result[720]?.totalTokens,  222)
+        XCTAssertEqual(result[24]?.messageCount,  1)
+        XCTAssertEqual(result[168]?.messageCount, 2)
+        XCTAssertEqual(result[720]?.messageCount, 3)
+        XCTAssertEqual(result[168]?.windowHours,  168)
+    }
+
+    func testParseUsageWindows_matchesSingleWindowCalls() throws {
+        let now = Date()
+        try write([
+            jsonlEntry(id: "a", input: 5, output: 7,  timestamp: now.addingTimeInterval(-2 * 3600)),
+            jsonlEntry(id: "b", input: 3, output: 11, timestamp: now.addingTimeInterval(-100 * 3600)),
+        ])
+        let combined = parseUsage(windows: [24, 720], directory: tmpDir, now: now)
+        XCTAssertEqual(combined[24]?.totalTokens,  parseUsage(hours: 24,  directory: tmpDir, now: now).totalTokens)
+        XCTAssertEqual(combined[720]?.totalTokens, parseUsage(hours: 720, directory: tmpDir, now: now).totalTokens)
+    }
+
+    func testParseUsageWindows_emptyRequest_returnsNothing() {
+        XCTAssertTrue(parseUsage(windows: [], directory: tmpDir).isEmpty)
+    }
+
+    func testParseUsageWindows_missingDirectory_returnsEmptySnapshots() {
+        let missing = tmpDir.appendingPathComponent("does-not-exist")
+        let result = parseUsage(windows: [24], directory: missing)
+        XCTAssertEqual(result[24]?.totalTokens, 0)
+        XCTAssertEqual(result[24]?.messageCount, 0)
+    }
+
+    // MARK: - Line handling
+
+    func testParseUsage_windowsLineEndings_parsed() throws {
+        try write([jsonlEntry(input: 1, output: 2), jsonlEntry(input: 3, output: 4)], separator: "\r\n")
+        let result = parseUsage(hours: 24, directory: tmpDir)
+        XCTAssertEqual(result.messageCount, 2)
+        XCTAssertEqual(result.totalTokens,  10)
+    }
+
+    func testParseUsage_trailingNewline_doesNotAddAnEntry() throws {
+        try write([jsonlEntry(input: 1, output: 2), ""])
+        let result = parseUsage(hours: 24, directory: tmpDir)
+        XCTAssertEqual(result.messageCount, 1)
+    }
+
+    func testParseUsage_linesWithoutUsage_ignored() throws {
+        try write([
+            "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"how much usage is left?\"}}",
+            "{\"type\":\"summary\",\"summary\":\"A note that quotes \\\"usage\\\" in text\"}",
+            jsonlEntry(input: 4, output: 6),
+        ])
+        let result = parseUsage(hours: 24, directory: tmpDir)
+        XCTAssertEqual(result.messageCount, 1)
+        XCTAssertEqual(result.totalTokens,  10)
+    }
+
+    func testParseUsage_nestedDirectories_scanned() throws {
+        let nested = tmpDir.appendingPathComponent("project/subagents")
+        try FileManager.default.createDirectory(at: nested, withIntermediateDirectories: true)
+        try jsonlEntry(input: 7, output: 8).write(
+            to: nested.appendingPathComponent("agent.jsonl"), atomically: true, encoding: .utf8
+        )
+        let result = parseUsage(hours: 24, directory: tmpDir)
+        XCTAssertEqual(result.totalTokens, 15)
+    }
+
+    func testParseUsage_modelsWithEqualTotals_orderedByName() throws {
+        try write([
+            jsonlEntry(model: "claude-sonnet-4-6", input: 10, output: 10),
+            jsonlEntry(model: "claude-haiku-4-5",  input: 10, output: 10),
+        ])
+        let result = parseUsage(hours: 24, directory: tmpDir)
+        XCTAssertEqual(result.byModel.map(\.model), ["claude-haiku-4-5", "claude-sonnet-4-6"])
     }
 
     // MARK: - Model fallback

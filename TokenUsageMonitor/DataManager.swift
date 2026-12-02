@@ -58,17 +58,16 @@ final class DataManager: ObservableObject {
         isLoading = true
         errorMessage = nil
 
+        // One pass over the logs serves both the selected window and the 30-day summary.
         let hours = windowHours
-        let tokenTask = Task.detached(priority: .background) {
-            parseUsage(hours: hours)
-        }
-        let monthlyTask = Task.detached(priority: .background) {
-            parseUsage(hours: Constants.Time.hours30d)
+        let parseTask = Task.detached(priority: .utility) {
+            parseUsage(windows: [hours, Constants.Time.hours30d])
         }
 
         let fetchResult = await fetchBuckets()
-        let tokenData = await tokenTask.value
-        let monthlyData = await monthlyTask.value
+        let parsed = await parseTask.value
+        let tokenData = parsed[hours] ?? .placeholder
+        let monthlyData = parsed[Constants.Time.hours30d] ?? .placeholder
 
         // Update rate-limited flag based on this fetch
         switch fetchResult {
