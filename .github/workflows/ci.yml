@@ -6,10 +6,15 @@ on:
   pull_request:
     branches: [main]
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test:
     name: Build & Test
     runs-on: macos-15
+    timeout-minutes: 20
 
     steps:
       - name: Checkout
@@ -21,8 +26,11 @@ jobs:
       - name: Generate Xcode project
         run: xcodegen generate
 
+      # `pipefail` matters: without it the step reports the exit status of the last
+      # command in the pipe, and a failing build or test run would still show green.
       - name: Run unit tests
         run: |
+          set -o pipefail
           xcodebuild test \
             -scheme TokenUsageMonitor \
             -destination 'platform=macOS' \
@@ -30,15 +38,27 @@ jobs:
             CODE_SIGN_IDENTITY="" \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGNING_ALLOWED=NO \
-            | grep -E "(Test Case|error:|Executed|FAILED|PASSED)" \
-            || true
+            2>&1 | tee test.log | tail -n 30
 
-      - name: Verify app builds
+      - name: Test summary
+        if: always()
+        run: grep -E "Test Case .* failed|error:|Executed [0-9]+ tests|\*\* TEST" test.log || true
+
+      - name: Verify release build
         run: |
+          set -o pipefail
           xcodebuild build \
             -scheme TokenUsageMonitor \
+            -configuration Release \
             -destination 'platform=macOS' \
             CODE_SIGN_IDENTITY="" \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGNING_ALLOWED=NO \
-            | tail -5
+            2>&1 | tee build.log | tail -n 15
+
+      - name: Upload logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xcodebuild-logs
+          path: "*.log"
