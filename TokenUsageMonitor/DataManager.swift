@@ -126,7 +126,7 @@ final class DataManager: ObservableObject {
             let buckets = try await UsageAPI.fetchBuckets(accessToken: creds.accessToken)
             return .success(buckets)
         } catch CredentialError.notFound {
-            return .error("Not signed in. Open the Claude app and complete login.")
+            return .error("Not signed in. Run claude in Terminal and sign in with /login.")
         } catch UsageAPIError.rateLimited {
             return .rateLimited
         } catch UsageAPIError.unauthorized {
@@ -134,13 +134,13 @@ final class DataManager: ObservableObject {
             // Reload credentials and retry once before giving up.
             guard let fresh = try? OAuthManager.shared.loadCredentials(),
                   !fresh.isExpired else {
-                return .error("Session expired. Relaunch the Claude app to refresh your credentials.")
+                return .error("Session expired. Run claude in Terminal to refresh it.")
             }
             do {
                 let buckets = try await UsageAPI.fetchBuckets(accessToken: fresh.accessToken)
                 return .success(buckets)
             } catch {
-                return .error("Session expired. Relaunch the Claude app to refresh your credentials.")
+                return .error("Session expired. Run claude in Terminal to refresh it.")
             }
         } catch {
             return .error(error.localizedDescription)

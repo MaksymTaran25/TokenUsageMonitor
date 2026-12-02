@@ -60,6 +60,9 @@ targets:
       - path: TokenUsageMonitorTests
         createIntermediateGroups: true
       - path: TokenUsageMonitor/UsageParser.swift
+      - path: TokenUsageMonitor/UsageAPI.swift
+      - path: TokenUsageMonitor/OAuthCredentials.swift
+      - path: TokenUsageMonitor/KeychainStore.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.tokenusagemonitor.tests

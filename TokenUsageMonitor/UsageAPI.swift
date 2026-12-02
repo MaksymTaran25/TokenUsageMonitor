@@ -12,6 +12,7 @@
 // This app is not affiliated with or endorsed by Anthropic.
 
 import Foundation
+import OSLog
 
 enum UsageAPIError: Error, LocalizedError {
     case unauthorized
@@ -23,7 +24,7 @@ enum UsageAPIError: Error, LocalizedError {
     var errorDescription: String? {
         switch self {
         case .unauthorized:
-            return "Token expired. Please relaunch the Claude app to refresh your session."
+            return "Token expired. Run claude in Terminal to refresh your session."
         case .rateLimited:
             return nil // handled gracefully in UI as 100% usage
         case .httpError(let code):
@@ -39,15 +40,18 @@ enum UsageAPIError: Error, LocalizedError {
 struct UsageAPI {
     private static let url = URL(string: "https://api.anthropic.com/api/oauth/usage")!
 
+    /// Identifies this app and its version, so the requests are attributable.
+    static let userAgent: String = {
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
+        return "TokenUsageMonitor/\(version) (+https://github.com/MaksymTaran25/TokenUsageMonitor)"
+    }()
+
     static func fetchBuckets(accessToken: String) async throws -> [QuotaBucket] {
         var request = URLRequest(url: url)
         request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
         request.setValue("oauth-2025-04-20",       forHTTPHeaderField: "anthropic-beta")
         request.setValue("application/json",        forHTTPHeaderField: "Content-Type")
-        request.setValue(
-            "ClaudeTokenMonitor/1.0.0 (https://github.com/open-source-disclaimer)",
-            forHTTPHeaderField: "User-Agent"
-        )
+        request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
         request.timeoutInterval = Constants.API.timeoutSeconds
 
         let (data, response) = try await URLSession.shared.data(for: request)
@@ -61,12 +65,21 @@ struct UsageAPI {
         default:        throw UsageAPIError.httpError(http.statusCode)
         }
 
-        return try parse(data)
+        return try parseBuckets(data)
     }
 
     // MARK: - Response parsing
 
-    private static func parse(_ data: Data) throws -> [QuotaBucket] {
+    /// Decodes the usage response into quota buckets, shortest window first.
+    ///
+    /// The endpoint is undocumented and its shape has changed before, so this accepts
+    /// either an object keyed by bucket name or an array of named buckets, and skips
+    /// members that are not buckets (for example `null` placeholders).
+    static func parseBuckets(_ data: Data) throws -> [QuotaBucket] {
+        if let raw = String(data: data, encoding: .utf8) {
+            Logger.data.debug("API raw response: \(raw.prefix(1000))")
+        }
+
         guard let obj = try? JSONSerialization.jsonObject(with: data) else {
             throw UsageAPIError.parseError
         }
@@ -90,22 +103,34 @@ struct UsageAPI {
 
         if buckets.isEmpty { throw UsageAPIError.noData }
 
-        // Sort: shortest window first → longest
-        let order = ["five_hour", "session", "seven_day", "weekly", "monthly"]
-        return buckets.sorted {
-            let li = order.firstIndex(of: $0.name) ?? 99
-            let ri = order.firstIndex(of: $1.name) ?? 99
-            return li < ri
+        for b in buckets {
+            Logger.data.debug("API bucket: '\(b.name)' = \(b.utilization)% resets=\(b.resetsAt?.description ?? "nil")")
         }
+
+        return sortedBuckets(buckets)
     }
 
     private static func makeBucket(name: String, d: [String: Any]) -> QuotaBucket? {
+        // Try multiple field names: API has used "utilization", "used_percentage", "percent_used"
         let utilization: Double
-        if let v = d["utilization"] as? Double      { utilization = v }
-        else if let v = d["utilization"] as? Int    { utilization = Double(v) }
-        else                                        { return nil }
+        if let v = d["utilization"] as? Double           { utilization = v }
+        else if let v = d["utilization"] as? Int         { utilization = Double(v) }
+        else if let v = d["used_percentage"] as? Double  { utilization = v }
+        else if let v = d["used_percentage"] as? Int     { utilization = Double(v) }
+        else if let v = d["percent_used"] as? Double     { utilization = v }
+        else {
+            Logger.data.warning("Bucket '\(name)' has no recognized utilization field. Keys: \(Array(d.keys))")
+            return nil
+        }
 
-        let resetsAt = (d["resets_at"] as? String).flatMap { parseISO8601($0) }
+        // Try multiple reset field names and formats
+        var resetsAt: Date?
+        if let str = d["resets_at"] as? String {
+            resetsAt = parseISO8601(str)
+        } else if let epoch = d["resets_at"] as? Double {
+            // Unix timestamp (seconds or milliseconds)
+            resetsAt = epoch > 1e12 ? Date(timeIntervalSince1970: epoch / 1000) : Date(timeIntervalSince1970: epoch)
+        }
 
         return QuotaBucket(name: name, utilization: utilization, resetsAt: resetsAt)
     }
