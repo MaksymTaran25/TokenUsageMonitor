@@ -38,7 +38,8 @@ struct MenuBarView: View {
                 }
             }
 
-            if !showSettings {
+            // Only show window picker when actual data is displayed (not on login/error/settings screens)
+            if !showSettings && dm.errorMessage == nil && !(dm.snapshot.buckets.isEmpty && dm.isLoading) {
                 windowPicker
                     .padding(.top, 12)
             }
@@ -80,14 +81,6 @@ struct MenuBarView: View {
     @ViewBuilder
     private func sectionView(for id: String) -> some View {
         switch id {
-        case "five_hour":
-            if let bucket = dm.snapshot.buckets.first(where: { $0.name == "five_hour" }) {
-                QuotaBarView(bucket: bucket)
-            }
-        case "seven_day":
-            if let bucket = dm.snapshot.buckets.first(where: { $0.name == "seven_day" }) {
-                QuotaBarView(bucket: bucket)
-            }
         case "monthly_card":
             if dm.snapshot.monthlyTokens > 0 {
                 monthlyCard
@@ -99,7 +92,7 @@ struct MenuBarView: View {
                 emptyTokenState
             }
         default:
-            // Any other API bucket (session, weekly, monthly, etc.)
+            // Any API bucket (session, weekly, five_hour, seven_day, extra_usage, etc.)
             if let bucket = dm.snapshot.buckets.first(where: { $0.name == id }) {
                 QuotaBarView(bucket: bucket)
             }
@@ -181,7 +174,7 @@ struct MenuBarView: View {
     private func modelRow(_ model: ModelSnapshot) -> some View {
         HStack {
             Circle()
-                .fill(modelColor(model.shortName))
+                .fill(modelSwatchColor(model.shortName))
                 .frame(width: 6, height: 6)
             Text(model.shortName)
                 .font(.system(size: 11, weight: .medium))
@@ -190,14 +183,6 @@ struct MenuBarView: View {
                 .font(.system(size: 11, design: .monospaced))
                 .foregroundStyle(.secondary)
         }
-    }
-
-    private func modelColor(_ name: String) -> Color {
-        let lower = name.lowercased()
-        if lower.contains("opus")   { return .purple }
-        if lower.contains("sonnet") { return .cyan }
-        if lower.contains("haiku")  { return .mint }
-        return .gray
     }
 
     private func tokenPill(icon: String, value: String, color: Color) -> some View {

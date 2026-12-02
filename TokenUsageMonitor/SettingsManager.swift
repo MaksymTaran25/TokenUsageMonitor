@@ -12,15 +12,24 @@ final class SettingsManager: ObservableObject {
     static let shared = SettingsManager()
 
     /// All configurable section IDs in default order.
-    /// Only includes buckets the API actually returns + extra UI cards.
-    static let allSectionIDs = ["five_hour", "seven_day", "monthly_card", "token_breakdown"]
+    /// Matches actual API bucket names + extra UI cards.
+    /// Note: extra_usage is hidden by default (see defaultVisibleSections).
+    static let allSectionIDs = [
+        "five_hour", "seven_day", "monthly_card", "token_breakdown", "extra_usage"
+    ]
+
+    /// Sections visible by default for new users. Extra usage is opt-in.
+    static let defaultVisibleSections = [
+        "five_hour", "seven_day", "monthly_card", "token_breakdown"
+    ]
 
     /// Display names for settings UI.
     static let sectionLabels: [String: String] = [
-        "five_hour":        "Five hours",
-        "seven_day":        "Seven days",
-        "monthly_card":     "Monthly summary",
-        "token_breakdown":  "Token breakdown"
+        "five_hour":           "Current session",
+        "seven_day":           "Weekly limits",
+        "extra_usage":         "Extra usage",
+        "monthly_card":        "Monthly summary",
+        "token_breakdown":     "Token breakdown"
     ]
 
     /// Available refresh intervals (in seconds).
@@ -80,9 +89,12 @@ final class SettingsManager: ObservableObject {
         if let data = UserDefaults.standard.data(forKey: key),
            let saved = try? JSONDecoder().decode([String].self, from: data),
            !saved.isEmpty {
-            self.visibleSections = saved.filter { Self.allSectionIDs.contains($0) }
+            // Keep saved order, strip IDs that no longer exist (e.g. "session", "weekly")
+            let sections = saved.filter { Self.allSectionIDs.contains($0) }
+            // Don't auto-add new sections to existing users (they can enable in settings)
+            self.visibleSections = sections.isEmpty ? Self.defaultVisibleSections : sections
         } else {
-            self.visibleSections = Self.allSectionIDs
+            self.visibleSections = Self.defaultVisibleSections
         }
 
         let savedInterval = UserDefaults.standard.integer(forKey: refreshKey)

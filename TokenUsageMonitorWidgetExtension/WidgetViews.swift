@@ -74,10 +74,18 @@ struct SmallWidgetView: View {
                         .padding(.top, 4)
                 }
             } else {
-                Text("No data")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .center)
+                VStack(spacing: 4) {
+                    Image(systemName: "exclamationmark.circle")
+                        .font(.system(size: 16))
+                        .foregroundStyle(.secondary)
+                    Text("No data")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Text("Open the app to sync")
+                        .font(.system(size: 9))
+                        .foregroundStyle(.tertiary)
+                }
+                .frame(maxWidth: .infinity, alignment: .center)
             }
 
             Spacer()
@@ -134,10 +142,18 @@ struct SmallWeeklyWidgetView: View {
                         .padding(.top, 4)
                 }
             } else {
-                Text("No data")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .center)
+                VStack(spacing: 4) {
+                    Image(systemName: "exclamationmark.circle")
+                        .font(.system(size: 16))
+                        .foregroundStyle(.secondary)
+                    Text("No data")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Text("Open the app to sync")
+                        .font(.system(size: 9))
+                        .foregroundStyle(.tertiary)
+                }
+                .frame(maxWidth: .infinity, alignment: .center)
             }
 
             Spacer()
@@ -200,7 +216,7 @@ struct MediumWidgetView: View {
                     ForEach(snapshot.byModel.prefix(3)) { model in
                         HStack(spacing: 4) {
                             Circle()
-                                .fill(modelColor(model.shortName))
+                                .fill(modelSwatchColor(model.shortName))
                                 .frame(width: 5, height: 5)
                             Text(model.shortName)
                                 .font(.system(size: 10))
@@ -252,6 +268,20 @@ struct LargeWidgetView: View {
             }
             .padding(.bottom, 14)
 
+            // Stale data warning (older than 15 minutes)
+            if snapshot.lastUpdated != .distantPast,
+               snapshot.lastUpdated.timeIntervalSinceNow < -900 {
+                HStack(spacing: 4) {
+                    Image(systemName: "clock.badge.exclamationmark")
+                        .font(.system(size: 9))
+                        .foregroundStyle(.orange)
+                    Text("Data may be stale - open app to refresh")
+                        .font(.system(size: 9))
+                        .foregroundStyle(.orange.opacity(0.8))
+                }
+                .padding(.bottom, 8)
+            }
+
             // Quota section
             if snapshot.buckets.isEmpty {
                 Text("No quota data")
@@ -285,7 +315,7 @@ struct LargeWidgetView: View {
                 ForEach(snapshot.byModel) { model in
                     HStack(spacing: 6) {
                         Circle()
-                            .fill(modelColor(model.shortName))
+                            .fill(modelSwatchColor(model.shortName))
                             .frame(width: 6, height: 6)
                         Text(model.shortName)
                             .font(.system(size: 11, weight: .medium))
@@ -461,13 +491,6 @@ private func statusColor(_ status: UsageStatus) -> Color {
     }
 }
 
-private func modelColor(_ name: String) -> Color {
-    let lower = name.lowercased()
-    if lower.contains("opus")   { return .purple }
-    if lower.contains("sonnet") { return .cyan }
-    if lower.contains("haiku")  { return .mint }
-    return .gray
-}
 
 private func windowLabel(_ hours: Int) -> String {
     switch hours {

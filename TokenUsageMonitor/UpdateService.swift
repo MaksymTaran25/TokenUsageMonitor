@@ -28,7 +28,7 @@ final class UpdateService: ObservableObject {
             let (data, _) = try await URLSession.shared.data(from: feedURL)
             let entry = try JSONDecoder().decode(AppcastEntry.self, from: data)
             let current = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
-            if isNewer(entry.version, than: current) {
+            if isVersion(entry.version, newerThan: current) {
                 availableUpdate = entry
                 Logger.api.info("Update available: \(entry.version)")
             } else {
@@ -77,30 +77,31 @@ final class UpdateService: ObservableObject {
                 throw UpdateError.appNotFoundInDMG
             }
 
-            // 3. Write a script that waits for us to quit, copies the new app, then relaunches
+            // 3. Launch a background process that waits for us to quit, copies the new app, then relaunches.
+            //    Uses Process with explicit arguments to avoid shell injection.
             let currentApp  = Bundle.main.bundleURL.path
             let installDir  = Bundle.main.bundleURL.deletingLastPathComponent().path
-            let scriptPath  = NSTemporaryDirectory() + "token-usage-update.sh"
 
-            let script = """
-            #!/bin/bash
-            sleep 1.5
-            if cp -Rf "\(newAppPath)" "\(installDir)/"; then
-                /usr/bin/hdiutil detach "\(mountPoint)" -quiet 2>/dev/null
-                open "\(currentApp)"
-            else
-                open "\(mountPoint)"
-            fi
-            """
-
-            try script.write(toFile: scriptPath, atomically: true, encoding: .utf8)
-            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: scriptPath)
-
-            // 4. Kick off the script and quit
-            let scriptTask = Process()
-            scriptTask.executableURL = URL(fileURLWithPath: "/bin/bash")
-            scriptTask.arguments = [scriptPath]
-            try scriptTask.run()
+            let updateTask = Process()
+            updateTask.executableURL = URL(fileURLWithPath: "/bin/bash")
+            updateTask.arguments = ["-c", """
+                sleep 1.5
+                /bin/cp -Rf "$1" "$2/"
+                STATUS=$?
+                /usr/bin/hdiutil detach "$3" -quiet 2>/dev/null
+                if [ $STATUS -eq 0 ]; then
+                    /usr/bin/open "$4"
+                else
+                    /usr/bin/open "$3"
+                fi
+                """,
+                "--",          // end of bash options
+                newAppPath,    // $1
+                installDir,    // $2
+                mountPoint,    // $3
+                currentApp     // $4
+            ]
+            try updateTask.run()
 
             Logger.api.info("Update script started - quitting to complete install")
             NSApp.terminate(nil)
@@ -111,18 +112,7 @@ final class UpdateService: ObservableObject {
         }
     }
 
-    // MARK: - Helpers
-
-    private func isNewer(_ a: String, than b: String) -> Bool {
-        let av = a.split(separator: ".").compactMap { Int($0) }
-        let bv = b.split(separator: ".").compactMap { Int($0) }
-        for i in 0..<max(av.count, bv.count) {
-            let ai = i < av.count ? av[i] : 0
-            let bi = i < bv.count ? bv[i] : 0
-            if ai != bi { return ai > bi }
-        }
-        return false
-    }
+    // MARK: - Errors
 
     enum UpdateError: LocalizedError {
         case mountFailed

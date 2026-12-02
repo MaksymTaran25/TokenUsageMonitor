@@ -25,18 +25,48 @@ final class UsageDataTests: XCTestCase {
         XCTAssertEqual(formatTokens(156_300_000), "156.3M")
     }
 
+    // MARK: - isVersion(_:newerThan:)
+
+    func testIsVersion_comparesNumerically() {
+        XCTAssertTrue(isVersion("1.2.0",  newerThan: "1.1.0"))
+        XCTAssertTrue(isVersion("1.10.0", newerThan: "1.9.3"))
+        XCTAssertTrue(isVersion("2.0",    newerThan: "1.99.99"))
+        XCTAssertFalse(isVersion("1.1.0", newerThan: "1.2.0"))
+    }
+
+    func testIsVersion_equalVersions_notNewer() {
+        XCTAssertFalse(isVersion("1.2.0", newerThan: "1.2.0"))
+        XCTAssertFalse(isVersion("1.2",   newerThan: "1.2.0"))
+        XCTAssertFalse(isVersion("1.2.0", newerThan: "1.2"))
+    }
+
+    func testIsVersion_toleratesSuffixesAndJunk() {
+        XCTAssertTrue(isVersion("1.3.0-beta", newerThan: "1.2.9"))
+        XCTAssertFalse(isVersion("",          newerThan: "1.0.0"))
+        XCTAssertTrue(isVersion("1.0.1",      newerThan: ""))
+    }
+
+    // MARK: - sortedBuckets
+
+    func testSortedBuckets_shortestWindowFirst_unknownLast() {
+        let sorted = sortedBuckets([
+            makeBucket("mystery"), makeBucket("extra_usage"),
+            makeBucket("seven_day"), makeBucket("five_hour"),
+        ])
+        XCTAssertEqual(sorted.map(\.name), ["five_hour", "seven_day", "extra_usage", "mystery"])
+    }
+
     // MARK: - QuotaBucket.displayName
 
     func testBucketDisplayName_knownKeys() {
-        XCTAssertEqual(makeBucket("five_hour").displayName,  "Five hours")
-        XCTAssertEqual(makeBucket("seven_day").displayName,  "Seven days")
-        XCTAssertEqual(makeBucket("session").displayName,    "Session")
-        XCTAssertEqual(makeBucket("weekly").displayName,     "Weekly")
-        XCTAssertEqual(makeBucket("monthly").displayName,    "Monthly")
+        XCTAssertEqual(makeBucket("five_hour").displayName,   "Current session")
+        XCTAssertEqual(makeBucket("seven_day").displayName,   "Weekly limits")
+        XCTAssertEqual(makeBucket("extra_usage").displayName, "Extra usage")
     }
 
-    func testBucketDisplayName_unknownKey_capitalizesFirst() {
-        XCTAssertEqual(makeBucket("custom_limit").displayName, "Custom_limit")
+    func testBucketDisplayName_unknownKey_isHumanized() {
+        XCTAssertEqual(makeBucket("custom_limit").displayName, "Custom limit")
+        XCTAssertEqual(makeBucket("monthly").displayName,      "Monthly")
     }
 
     // MARK: - QuotaBucket.status
@@ -80,11 +110,11 @@ final class UsageDataTests: XCTestCase {
 
     // MARK: - UsageSnapshot.primaryBucket
 
-    func testPrimaryBucket_prefersSession() {
-        let session  = makeBucket("session",   utilization: 50)
+    func testPrimaryBucket_prefersFiveHourWindow() {
+        let sevenDay = makeBucket("seven_day", utilization: 50)
         let fiveHour = makeBucket("five_hour", utilization: 10)
-        let snap = makeSnapshot(buckets: [fiveHour, session])
-        XCTAssertEqual(snap.primaryBucket?.name, "session")
+        let snap = makeSnapshot(buckets: [sevenDay, fiveHour])
+        XCTAssertEqual(snap.primaryBucket?.name, "five_hour")
     }
 
     func testPrimaryBucket_fallsBackToFirst() {

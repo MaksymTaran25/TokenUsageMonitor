@@ -46,12 +46,12 @@ struct QuotaBucket: Codable, Identifiable {
 
     var displayName: String {
         switch name {
-        case "five_hour":  return "Five hours"
-        case "seven_day":  return "Seven days"
-        case "session":    return "Session"
-        case "weekly":     return "Weekly"
-        case "monthly":    return "Monthly"
-        default:           return name.prefix(1).uppercased() + name.dropFirst()
+        case "five_hour":          return "Current session"
+        case "seven_day":          return "Weekly limits"
+        case "extra_usage":        return "Extra usage"
+        default:
+            return name.replacingOccurrences(of: "_", with: " ")
+                .prefix(1).uppercased() + name.replacingOccurrences(of: "_", with: " ").dropFirst()
         }
     }
 
@@ -121,7 +121,7 @@ struct UsageSnapshot: Codable {
     var monthlyTokens: Int            // always 30-day total from JSONL
     var monthlyMessages: Int
 
-    var primaryBucket: QuotaBucket? { buckets.first { $0.name == "session" } ?? buckets.first }
+    var primaryBucket: QuotaBucket? { buckets.first { $0.name == "five_hour" } ?? buckets.first }
     var formattedTotal: String      { formatTokens(totalTokens) }
 
     static let placeholder = UsageSnapshot(
@@ -133,6 +133,19 @@ struct UsageSnapshot: Codable {
     )
 }
 
+// MARK: - Bucket ordering
+
+/// Canonical display order for quota buckets: shortest window first.
+let bucketSortOrder = ["five_hour", "seven_day", "extra_usage"]
+
+func sortedBuckets(_ buckets: [QuotaBucket]) -> [QuotaBucket] {
+    buckets.sorted {
+        let li = bucketSortOrder.firstIndex(of: $0.name) ?? 99
+        let ri = bucketSortOrder.firstIndex(of: $1.name) ?? 99
+        return li < ri
+    }
+}
+
 // MARK: - Helpers
 
 /// Parses an ISO 8601 date string, supporting both fractional and whole seconds.
@@ -142,6 +155,21 @@ func parseISO8601(_ string: String) -> Date? {
     if let d = fmt.date(from: string) { return d }
     fmt.formatOptions = [.withInternetDateTime]
     return fmt.date(from: string)
+}
+
+/// Compares dotted version strings numerically, so "1.10.0" is newer than "1.9.3".
+/// Missing components count as zero ("1.2" equals "1.2.0").
+func isVersion(_ candidate: String, newerThan current: String) -> Bool {
+    func components(_ version: String) -> [Int] {
+        version.split(separator: ".").map { Int($0.prefix { $0.isNumber }) ?? 0 }
+    }
+    let a = components(candidate), b = components(current)
+    for i in 0..<max(a.count, b.count) {
+        let ai = i < a.count ? a[i] : 0
+        let bi = i < b.count ? b[i] : 0
+        if ai != bi { return ai > bi }
+    }
+    return false
 }
 
 func formatTokens(_ n: Int) -> String {
