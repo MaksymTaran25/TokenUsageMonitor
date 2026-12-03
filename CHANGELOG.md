@@ -2,7 +2,7 @@
 
 All notable changes to Token Usage Monitor are documented here.
 
-## [Unreleased]
+## [1.3.0] - 2026-12-02
 
 ### Fixed
 - Token and message counts were two to three times too high. Claude Code logs one line per content block of a response and each line repeats the whole response's usage; the parser now counts every response once (keyed on message id + request id) and uses the final count for streamed responses
@@ -34,6 +34,7 @@ All notable changes to Token Usage Monitor are documented here.
 - Credentials are read without holding the refresh token in memory; if Claude Code's Keychain entry contains non-ASCII text it is now decoded correctly
 - The updater passes paths to its install step as arguments instead of writing a temporary script
 - App version is defined once in `project.yml`
+- Releases are signed ad hoc and stripped: the signature names no developer, nothing lets a debugger attach, and the binaries no longer contain the path of the folder they were built in. Building from source needs no Apple developer account or team ID (`./build.sh`)
 
 ### Added
 - Unit tests for the parser, usage-response decoding, credentials decoding, session detection, the updater's install step, formatting and layout helpers (120 tests)
@@ -86,7 +87,7 @@ All notable changes to Token Usage Monitor are documented here.
 
 ---
 
-[Unreleased]: https://github.com/MaksymTaran25/TokenUsageMonitor/compare/v1.2.0...HEAD
+[1.3.0]: https://github.com/MaksymTaran25/TokenUsageMonitor/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/MaksymTaran25/TokenUsageMonitor/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/MaksymTaran25/TokenUsageMonitor/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/MaksymTaran25/TokenUsageMonitor/releases/tag/v1.0.0

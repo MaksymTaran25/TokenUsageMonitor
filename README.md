@@ -95,18 +95,18 @@ Requirements: Xcode 16+, [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`bre
 ```bash
 git clone https://github.com/MaksymTaran25/TokenUsageMonitor.git
 cd TokenUsageMonitor
-DEVELOPMENT_TEAM=<your-team-id> ./build.sh        # builds the signed .app
-DEVELOPMENT_TEAM=<your-team-id> ./build.sh dmg    # builds and packages into a DMG
+./build.sh        # builds dist/TokenUsageMonitor.app
+./build.sh dmg    # builds and packages into a DMG
 ```
 
-`build.sh` signs the app, so it needs an Apple Developer team ID. Without one, run it from Xcode instead:
+No Apple developer account is needed: the app is signed ad hoc, which seals the bundle without naming anyone. To work on it in Xcode instead:
 
 ```bash
 ./generate.sh     # generates project and opens Xcode
 # Press Cmd + R to build and run
 ```
 
-> On first launch, macOS may block the app. Go to **System Settings → Privacy & Security** and click **Open Anyway**.
+> The app is not notarized, which requires Apple's paid developer program, so macOS blocks a downloaded copy on first launch. Go to **System Settings → Privacy & Security** and click **Open Anyway**.
 
 After launching, add widgets by right-clicking the desktop → **Edit Widgets** → search "Token Usage Monitor".
 
@@ -202,7 +202,7 @@ The suite covers the transcript parser (de-duplication, windows, malformed input
 ## Troubleshooting
 
 **App is blocked by macOS on first launch**
-Go to **System Settings → Privacy & Security** and click **Open Anyway**.
+Go to **System Settings → Privacy & Security** and click **Open Anyway**. The app is signed ad hoc and not notarized (see [Build from source](#option-3---build-from-source)), so macOS cannot name its developer.
 
 **Widgets show "No data"**
 Open the main app at least once so it can fetch and write data to the shared container. Then right-click a widget → **Edit Widget** to force a refresh.
@@ -219,9 +219,6 @@ Make sure `~/.claude/projects/` exists and contains JSONL conversation logs. The
 
 **Widgets stop updating**
 macOS may suspend widget timelines to save power. Open the main app to trigger a manual refresh, which also calls `WidgetCenter.shared.reloadAllTimelines()`.
-
-**`build.sh` stops with "DEVELOPMENT_TEAM is not set"**
-The release script signs the app, so it needs your Apple team ID: `DEVELOPMENT_TEAM=<your-team-id> ./build.sh`. To just run the app locally, use `./generate.sh` and press Cmd + R in Xcode instead.
 
 **Token totals dropped after updating**
 Versions up to 1.2.0 counted each response several times (see [Counting tokens accurately](#counting-tokens-accurately)). The lower number is the correct one.

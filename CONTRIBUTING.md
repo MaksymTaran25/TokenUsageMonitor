@@ -27,7 +27,7 @@ cd TokenUsageMonitor
 
 Press `Cmd+R` in Xcode to build and run.
 
-> **Note:** When you first open the project, Xcode will prompt for a Development Team. Set it to your own Apple Developer account in **Signing & Capabilities**, or use a personal team for local builds.
+> **Note:** The project is signed ad hoc ("Sign to Run Locally"), so it builds and runs without an Apple developer account or a team. Leave it that way in commits: `project.yml` is the source of truth, and a team ID in it would only work on your Mac.
 
 ## Project structure
 

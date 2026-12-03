@@ -5,7 +5,13 @@
 #   ./build.sh          - build the app
 #   ./build.sh dmg      - build and package into a DMG
 
-set -e
+# Signing: by default the app is signed ad hoc (see project.yml). No Apple developer
+# account is needed, and the signature names nobody. To sign for a team instead:
+#   DEVELOPMENT_TEAM=<team id> ./build.sh
+# The certificate of a free personal team is named after your Apple ID's email address,
+# and that name ships inside every app signed with it.
+
+set -eo pipefail
 
 APP_NAME="TokenUsageMonitor"
 BUILD_DIR="dist"
@@ -31,29 +37,34 @@ fi
 echo "==> Generating Xcode project..."
 xcodegen generate
 
-if [ -z "${DEVELOPMENT_TEAM}" ]; then
-    echo "Error: DEVELOPMENT_TEAM is not set."
-    echo "Run: DEVELOPMENT_TEAM=<your-team-id> ./build.sh"
-    echo "(Find your team ID at developer.apple.com → Membership)"
-    exit 1
+SIGNING=()
+if [ -n "${DEVELOPMENT_TEAM:-}" ]; then
+    echo "==> Signing for team ${DEVELOPMENT_TEAM}"
+    SIGNING=(-allowProvisioningUpdates CODE_SIGN_STYLE=Automatic "CODE_SIGN_IDENTITY=Apple Development" "DEVELOPMENT_TEAM=${DEVELOPMENT_TEAM}")
+else
+    echo "==> Signing ad hoc (no developer account)"
 fi
+
+APP_PATH="${BUILD_DIR}/DerivedData/Build/Products/Release/${APP_NAME}.app"
+
+# Start from nothing, so a failed build cannot pass for the app of an earlier one.
+rm -rf "${APP_PATH}"
 
 echo "==> Building ${APP_NAME} (Release)..."
 xcodebuild \
     -scheme "${APP_NAME}" \
     -configuration Release \
     -derivedDataPath "${BUILD_DIR}/DerivedData" \
-    -allowProvisioningUpdates \
-    DEVELOPMENT_TEAM="${DEVELOPMENT_TEAM}" \
+    "${SIGNING[@]}" \
     build \
     2>&1 | tail -5
-
-APP_PATH="${BUILD_DIR}/DerivedData/Build/Products/Release/${APP_NAME}.app"
 
 if [ ! -d "${APP_PATH}" ]; then
     echo "Error: Build failed - ${APP_NAME}.app not found."
     exit 1
 fi
+
+codesign --verify --deep --strict "${APP_PATH}"
 
 # Copy to dist root for easy access (remove old copy first to avoid cp merging into existing bundle)
 rm -rf "${BUILD_DIR}/${APP_NAME}.app"
