@@ -79,7 +79,6 @@ targets:
         createIntermediateGroups: true
       - path: TokenUsageMonitorWidgetExtension
         createIntermediateGroups: true
-      - path: TokenUsageMonitor/UsageParser.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.tokenusagemonitor.app.widget

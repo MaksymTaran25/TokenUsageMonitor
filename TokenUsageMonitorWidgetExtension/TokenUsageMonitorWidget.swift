@@ -16,50 +16,29 @@ struct Provider: TimelineProvider {
     }
 
     func getSnapshot(in context: Context, completion: @escaping (UsageEntry) -> Void) {
-        completion(UsageEntry(date: .now, snapshot: buildSnapshot()))
+        completion(UsageEntry(date: .now, snapshot: loadSnapshot()))
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<UsageEntry>) -> Void) {
-        let snapshot = buildSnapshot()
-        let entry    = UsageEntry(date: .now, snapshot: snapshot)
-        // Reload every minute so the widget stays current
-        let next     = Calendar.current.date(byAdding: .minute, value: 1, to: .now)!
+        let entry = UsageEntry(date: .now, snapshot: loadSnapshot())
+        // Look again every minute, so a snapshot the app has just written shows up quickly.
+        let next  = Calendar.current.date(byAdding: .minute, value: 1, to: .now)!
         completion(Timeline(entries: [entry], policy: .after(next)))
     }
 
-    /// Builds the freshest possible snapshot by combining:
-    /// - Cached bucket/quota data from the shared container (written by the main app)
-    /// - Freshly parsed JSONL token data read directly from ~/.claude/projects/
-    private func buildSnapshot() -> UsageSnapshot {
-        let cached  = loadCachedSnapshot()
-        let hours   = cached.windowHours > 0 ? cached.windowHours : 24
-        let fresh   = parseUsage(hours: hours)
-
-        // If JSONL parsing found data, merge with cached bucket info
-        if fresh.totalTokens > 0 || !fresh.byModel.isEmpty {
-            widgetLogger.info("Widget refresh: fresh JSONL data merged with \(cached.buckets.count) cached bucket(s)")
-            return UsageSnapshot(
-                buckets:         cached.buckets,
-                totalTokens:     fresh.totalTokens,
-                inputTokens:     fresh.inputTokens,
-                outputTokens:    fresh.outputTokens,
-                messageCount:    fresh.messageCount,
-                byModel:         fresh.byModel,
-                windowHours:     hours,
-                lastUpdated:     cached.lastUpdated,
-                monthlyTokens:   cached.monthlyTokens,
-                monthlyMessages: cached.monthlyMessages
-            )
-        }
-        widgetLogger.debug("Widget refresh: no fresh JSONL data, using cached snapshot")
-        return cached
-    }
-
-    private func loadCachedSnapshot() -> UsageSnapshot {
+    /// The snapshot the main app last wrote into this extension's container.
+    ///
+    /// The widget cannot work the numbers out itself. It is sandboxed, so its home folder
+    /// is its own container: Claude Code's logs under ~/.claude and the Keychain item
+    /// are both out of reach. The app does the reading and leaves the result here.
+    private func loadSnapshot() -> UsageSnapshot {
         guard let url      = sharedSnapshotURL(),
               let data     = try? Data(contentsOf: url),
               let snapshot = try? JSONDecoder().decode(UsageSnapshot.self, from: data)
-        else { return .placeholder }
+        else {
+            widgetLogger.debug("Widget refresh: no snapshot from the app yet")
+            return .placeholder
+        }
         return snapshot
     }
 }

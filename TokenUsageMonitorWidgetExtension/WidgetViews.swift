@@ -74,24 +74,40 @@ struct SmallWidgetView: View {
                         .padding(.top, 4)
                 }
             } else {
-                VStack(spacing: 4) {
-                    Image(systemName: "exclamationmark.circle")
-                        .font(.system(size: 16))
-                        .foregroundStyle(.secondary)
-                    Text("No data")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    Text("Open the app to sync")
-                        .font(.system(size: 9))
-                        .foregroundStyle(.tertiary)
-                }
-                .frame(maxWidth: .infinity, alignment: .center)
+                WidgetNoQuotaView(snapshot: snapshot)
             }
 
             Spacer()
         }
         .padding(14)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+// MARK: - Small widgets without a quota bucket
+
+/// Shown by the small widgets when there is no quota to display.
+///
+/// Before the app has written its first snapshot, opening it is the fix. After that the
+/// app is running but has no quota (not signed in, offline), and its popover says why.
+struct WidgetNoQuotaView: View {
+    var snapshot: UsageSnapshot
+
+    private var hasSynced: Bool { snapshot.lastUpdated != .distantPast }
+
+    var body: some View {
+        VStack(spacing: 4) {
+            Image(systemName: "exclamationmark.circle")
+                .font(.system(size: 16))
+                .foregroundStyle(.secondary)
+            Text(hasSynced ? "No quota data" : "No data")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Text(hasSynced ? "Open the app for details" : "Open the app to sync")
+                .font(.system(size: 9))
+                .foregroundStyle(.tertiary)
+        }
+        .frame(maxWidth: .infinity, alignment: .center)
     }
 }
 
@@ -142,18 +158,7 @@ struct SmallWeeklyWidgetView: View {
                         .padding(.top, 4)
                 }
             } else {
-                VStack(spacing: 4) {
-                    Image(systemName: "exclamationmark.circle")
-                        .font(.system(size: 16))
-                        .foregroundStyle(.secondary)
-                    Text("No data")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    Text("Open the app to sync")
-                        .font(.system(size: 9))
-                        .foregroundStyle(.tertiary)
-                }
-                .frame(maxWidth: .infinity, alignment: .center)
+                WidgetNoQuotaView(snapshot: snapshot)
             }
 
             Spacer()
