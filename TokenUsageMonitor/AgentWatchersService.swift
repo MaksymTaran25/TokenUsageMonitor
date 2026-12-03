@@ -61,53 +61,18 @@ final class AgentWatchersService: ObservableObject {
     }
 
     private nonisolated static func detectSessions() -> [AgentSession] {
-        let output = shell("/bin/ps", ["-eo", "pid,ppid,args"])
+        // -ww: never truncate the command column, whatever ps thinks the terminal width is.
+        let output = shell("/bin/ps", ["-ww", "-eo", "pid,ppid,args"])
         guard !output.isEmpty else {
             Logger.data.warning("Agent Watchers - ps returned empty output")
             return []
         }
-        let lines = output.split(separator: "\n")
-        // Skip the header line (PID PPID ARGS) if present
-        let dataLines = lines.first.map { $0.trimmingCharacters(in: .whitespaces).uppercased().hasPrefix("PID") }
-            == true ? lines.dropFirst() : lines.dropFirst(0)
 
-        // Only match actual Claude Code sessions (the binary, not the desktop app)
-        // Real process looks like: /Library/.../claude-code/2.x.x/claude.app/Contents/MacOS/claude --output-format ...
-        let claudeLines = dataLines.filter { line in
-            let lower = line.lowercased()
-            // Must be a Claude Code binary (installed via Claude desktop or npm)
-            let isCLI = lower.contains("claude-code/") && lower.contains("macos/claude") ||  // native binary
-                        lower.contains("claude-code/cli.js") ||                                // npm global
-                        lower.contains("claude-code/bin/")                                     // npm bin link
-            // Exclude noise
-            let isNoise = lower.contains("/applications/claude.app/contents/") ||  // desktop app internals
-                          lower.contains("claude helper") ||
-                          lower.contains("tokenusagemonitor") ||
-                          lower.contains("grep") ||
-                          lower.contains("disclaimer")                             // wrapper, child is the real one
-            return isCLI && !isNoise
-        }
-        Logger.data.info("Agent Watchers - \(claudeLines.count) CLI match(es)")
-
-        // Collect all matched PIDs so we can skip children of already-detected sessions
-        var matchedPIDs = Set<Int>()
-        var candidates: [(pid: Int, ppid: Int)] = []
-
-        for line in claudeLines {
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-            let parts = trimmed.split(separator: " ", maxSplits: 2)
-            guard parts.count >= 2,
-                  let pid = Int(parts[0]),
-                  let ppid = Int(parts[1]) else { continue }
-            candidates.append((pid, ppid))
-            matchedPIDs.insert(pid)
-        }
-
-        // Filter out child processes whose parent is also a matched Claude process
-        let topLevel = candidates.filter { !matchedPIDs.contains($0.ppid) }
+        let candidates = AgentProcessMatcher.sessions(inPsOutput: output)
+        Logger.data.info("Agent Watchers - \(candidates.count) session process(es)")
 
         var seen = Set<String>()  // deduplicate by directory
-        return topLevel.compactMap { entry -> AgentSession? in
+        return candidates.compactMap { entry -> AgentSession? in
             let cwd = workingDir(pid: entry.pid)
             Logger.data.info("Agent Watchers PID \(entry.pid) cwd: '\(cwd)'")
             guard !cwd.isEmpty, cwd != "/" else { return nil }

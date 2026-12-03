@@ -63,6 +63,7 @@ targets:
       - path: TokenUsageMonitor/UsageAPI.swift
       - path: TokenUsageMonitor/OAuthCredentials.swift
       - path: TokenUsageMonitor/KeychainStore.swift
+      - path: TokenUsageMonitor/AgentProcessMatcher.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.tokenusagemonitor.tests
