@@ -177,6 +177,7 @@ final class AgentWatchersService: ObservableObject {
         p.level = .floating
         p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         p.titlebarAppearsTransparent = true
+        p.titleVisibility = .hidden   // the view draws its own header; the title is kept for Mission Control
         p.isMovableByWindowBackground = true
         p.contentView = NSHostingView(rootView: AgentWatchersView())
 

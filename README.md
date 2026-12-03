@@ -61,7 +61,7 @@
 - **Time windows** - switch between 24h, 7-day, and 30-day views for token stats
 - **Rate limit handling** - graceful fallback when API returns 429, shows last known data
 - **Auto-refresh** - polls usage data every 5 minutes in the background
-- **Agent Watchers** - floating panel that detects active Claude Code sessions and shows their project directories; click a session to focus its terminal window
+- **Agent Watchers** - floating panel that detects active Claude Code sessions and shows their project directories; click a session to bring the app it runs in (Terminal, the Claude app, an editor) to the front
 
 ## Prerequisites
 
@@ -172,7 +172,7 @@ TokenUsageMonitor/                   # Menu bar app
 ├── UpdateService.swift              # Update check, download and hand-over
 ├── UpdateInstaller.swift            # The step that swaps the installed app for the new one
 ├── AgentProcessMatcher.swift        # Recognises Claude Code sessions in the process table
-├── AgentWatchersService.swift       # Polls for sessions, focuses their windows
+├── AgentWatchersService.swift       # Polls for sessions, brings their app to the front
 └── AgentWatchersView.swift
 TokenUsageMonitorWidgetExtension/    # Small, medium, large and weekly widgets
 TokenUsageMonitorTests/              # Unit tests (no network, no Keychain)

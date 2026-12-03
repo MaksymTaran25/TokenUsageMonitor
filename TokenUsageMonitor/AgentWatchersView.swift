@@ -7,6 +7,11 @@ import SwiftUI
 struct AgentWatchersView: View {
     @ObservedObject private var service = AgentWatchersService.shared
 
+    /// Height of all session rows together, measured as they are laid out.
+    @State private var rowsHeight: CGFloat = 0
+    /// Tallest the list gets before it starts to scroll: about six sessions.
+    private let maxListHeight: CGFloat = 270
+
     var body: some View {
         VStack(spacing: 0) {
             panelHeader
@@ -70,7 +75,11 @@ struct AgentWatchersView: View {
                 }
             }
             .padding(8)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { rowsHeight = $0 }
         }
+        // A scroll view has no height of its own, which left the panel at the size of its
+        // empty state with most sessions out of sight. Give it the height of its rows.
+        .frame(height: min(max(rowsHeight, 1), maxListHeight))
     }
 }
 
@@ -80,38 +89,42 @@ private struct SessionRow: View {
     let session: AgentSession
 
     var body: some View {
-        HStack(spacing: 8) {
-            Circle()
-                .fill(Color.green)
-                .frame(width: 7, height: 7)
-                .shadow(color: .green.opacity(0.6), radius: 3)
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text(session.shortName)
-                    .font(.system(size: 11, weight: .medium))
-                    .lineLimit(1)
-                Text(session.displayPath)
-                    .font(.system(size: 9))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-            }
-
-            Spacer()
-
-            Text(verbatim: "PID \(session.id)")   // verbatim: no thousands separator in a process id
-                .font(.system(size: 9, design: .monospaced))
-                .foregroundStyle(.tertiary)
-        }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 6)
-        .background(
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(Color.primary.opacity(0.04))
-        )
-        .contentShape(Rectangle())
-        .onTapGesture {
+        // A button, not a tap gesture: this panel floats above other apps and is rarely the
+        // key window, and a tap gesture does not respond to a click in a window that is not key.
+        Button {
             AgentWatchersService.shared.focus(session: session)
+        } label: {
+            HStack(spacing: 8) {
+                Circle()
+                    .fill(Color.green)
+                    .frame(width: 7, height: 7)
+                    .shadow(color: .green.opacity(0.6), radius: 3)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(session.shortName)
+                        .font(.system(size: 11, weight: .medium))
+                        .lineLimit(1)
+                    Text(session.displayPath)
+                        .font(.system(size: 9))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+
+                Spacer()
+
+                Text(verbatim: "PID \(session.id)")   // verbatim: no thousands separator in a process id
+                    .font(.system(size: 9, design: .monospaced))
+                    .foregroundStyle(.tertiary)
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
+            .background(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(Color.primary.opacity(0.04))
+            )
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
     }
 }
