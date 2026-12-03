@@ -77,29 +77,15 @@ final class UpdateService: ObservableObject {
                 throw UpdateError.appNotFoundInDMG
             }
 
-            // 3. Launch a background process that waits for us to quit, copies the new app, then relaunches.
-            //    Uses Process with explicit arguments to avoid shell injection.
-            let currentApp  = Bundle.main.bundleURL.path
-            let installDir  = Bundle.main.bundleURL.deletingLastPathComponent().path
-
+            // 3. Hand over to a background process that waits for us to quit, swaps the app,
+            //    then relaunches it. See UpdateInstaller for what the swap guarantees.
             let updateTask = Process()
             updateTask.executableURL = URL(fileURLWithPath: "/bin/bash")
-            updateTask.arguments = ["-c", """
-                sleep 1.5
-                if /bin/cp -Rf "$1" "$2/"; then
-                    /usr/bin/hdiutil detach "$3" -quiet 2>/dev/null
-                    /usr/bin/open "$4"
-                else
-                    # Leave the disk image mounted and show it, so the app can be dragged over by hand.
-                    /usr/bin/open "$3"
-                fi
-                """,
-                "update",      // $0, the name bash reports the script under
-                newAppPath,    // $1
-                installDir,    // $2
-                mountPoint,    // $3
-                currentApp     // $4
-            ]
+            updateTask.arguments = UpdateInstaller.bashArguments(
+                newApp: newAppPath,
+                mountPoint: mountPoint,
+                installedApp: Bundle.main.bundleURL.path
+            )
             try updateTask.run()
 
             Logger.api.info("Update script started - quitting to complete install")
