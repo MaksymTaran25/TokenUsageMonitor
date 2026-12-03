@@ -12,28 +12,29 @@ import Foundation
 let snapshotFileName   = "widget-data.json"
 let widgetBundleID     = "com.tokenusagemonitor.app.widget"
 
-/// Returns the URL used by both the main app and widget to share snapshot data.
-/// Uses the widget extension's own sandbox container, which:
-/// - The widget can always access (it's its own container's Documents directory)
-/// - The main app can access because it is not sandboxed (constructs the real path)
-/// This avoids the need for App Groups, which require a paid Apple Developer account.
+/// The folder that holds the snapshot, relative to the user's home folder.
+/// The widget's entitlements (in `project.yml`) name the same folder: keep the two in step.
+let snapshotFolder     = "Library/Application Support/TokenUsageMonitor"
+
+/// Where the app leaves the snapshot and the widgets read it.
+///
+/// The file is in the app's own Application Support folder. The widget extension is
+/// sandboxed, and its entitlements give it read-only access to that one folder.
+///
+/// The app used to write into the widget's sandbox container instead. macOS guards a
+/// container against every app that is not signed by the same team ("would like to access
+/// data from other apps"), and this project is signed without a team, so that stopped
+/// working. App Groups are no way out either: they need a team as well.
 func sharedSnapshotURL() -> URL? {
-    let fm = FileManager.default
+    realHomeDirectory()?
+        .appendingPathComponent(snapshotFolder, isDirectory: true)
+        .appendingPathComponent(snapshotFileName)
+}
 
-    // Widget (sandboxed): homeDirectoryForCurrentUser is already the container root,
-    // so Documents maps correctly to the widget's own container/Documents.
-    if Bundle.main.bundleIdentifier == widgetBundleID {
-        guard let docs = fm.urls(for: .documentDirectory, in: .userDomainMask).first
-        else { return nil }
-        try? fm.createDirectory(at: docs, withIntermediateDirectories: true)
-        return docs.appendingPathComponent(snapshotFileName)
-    }
-
-    // Main app (unsandboxed): construct the real path to the widget's container.
-    let home = fm.homeDirectoryForCurrentUser
-    let url  = home.appendingPathComponent("Library/Containers/\(widgetBundleID)/Data/Documents")
-    try? fm.createDirectory(at: url, withIntermediateDirectories: true)
-    return url.appendingPathComponent(snapshotFileName)
+/// The user's home folder. Inside the sandbox the usual calls return the container instead.
+func realHomeDirectory() -> URL? {
+    guard let entry = getpwuid(getuid()), let dir = entry.pointee.pw_dir else { return nil }
+    return URL(fileURLWithFileSystemRepresentation: dir, isDirectory: true, relativeTo: nil)
 }
 
 // MARK: - Quota bucket (from OAuth API)

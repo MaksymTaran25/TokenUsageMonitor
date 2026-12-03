@@ -98,3 +98,7 @@ targets:
       path: TokenUsageMonitorWidgetExtension/TokenUsageMonitorWidgetExtension.entitlements
       properties:
         com.apple.security.app-sandbox: true
+        # Read-only access to the one folder the app leaves the snapshot in
+        # (snapshotFolder in Shared/UsageData.swift).
+        com.apple.security.temporary-exception.files.home-relative-path.read-only:
+          - /Library/Application Support/TokenUsageMonitor/

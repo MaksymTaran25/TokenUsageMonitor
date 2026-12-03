@@ -214,8 +214,10 @@ final class DataManager: ObservableObject {
             return
         }
         do {
+            try FileManager.default.createDirectory(
+                at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             try data.write(to: url, options: .atomic)
-            Logger.data.debug("Snapshot saved to shared container")
+            Logger.data.debug("Snapshot saved for the widgets")
         } catch {
             Logger.data.error("Failed to write snapshot: \(error.localizedDescription)")
         }

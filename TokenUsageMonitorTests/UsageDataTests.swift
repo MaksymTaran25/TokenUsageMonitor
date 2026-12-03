@@ -6,6 +6,30 @@ import XCTest
 
 final class UsageDataTests: XCTestCase {
 
+    // MARK: - Where the app and the widgets share the snapshot
+
+    func testSharedSnapshotURL_isInTheAppsOwnSupportFolder() throws {
+        let path = try XCTUnwrap(sharedSnapshotURL()).path
+        XCTAssertTrue(path.hasSuffix("/Library/Application Support/TokenUsageMonitor/widget-data.json"), path)
+        // Not in a sandbox container: macOS guards those against apps of another signer.
+        XCTAssertFalse(path.contains("/Library/Containers/"), path)
+    }
+
+    /// The sandboxed widget may only read the folder its entitlements name, so that
+    /// folder has to be the one the app writes to.
+    func testWidgetEntitlement_namesTheSnapshotFolder() throws {
+        let repo = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let file = repo.appendingPathComponent(
+            "TokenUsageMonitorWidgetExtension/TokenUsageMonitorWidgetExtension.entitlements")
+        let plist = try PropertyListSerialization.propertyList(from: Data(contentsOf: file), format: nil)
+        let entitlements = try XCTUnwrap(plist as? [String: Any])
+        let readable = try XCTUnwrap(
+            entitlements["com.apple.security.temporary-exception.files.home-relative-path.read-only"] as? [String])
+
+        XCTAssertEqual(readable, ["/" + snapshotFolder + "/"])
+        XCTAssertEqual(entitlements["com.apple.security.app-sandbox"] as? Bool, true)
+    }
+
     // MARK: - formatTokens
 
     func testFormatTokens_belowThousand() {

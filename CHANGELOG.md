@@ -35,10 +35,11 @@ All notable changes to Token Usage Monitor are documented here.
 - Credentials are read without holding the refresh token in memory; if Claude Code's Keychain entry contains non-ASCII text it is now decoded correctly
 - The updater passes paths to its install step as arguments instead of writing a temporary script
 - App version is defined once in `project.yml`
+- The app leaves the data for the widgets in its own folder, `~/Library/Application Support/TokenUsageMonitor/`, and the sandboxed widget gets read-only access to that folder. Before, the app wrote into the widget's sandbox container. macOS guards a container against apps that are not signed by the same team, so without a team in the signature it stopped the app at launch and asked whether it may "access data from other apps"
 - Releases are signed ad hoc and stripped: the signature names no developer, nothing lets a debugger attach, and the binaries no longer contain the path of the folder they were built in. Building from source needs no Apple developer account or team ID (`./build.sh`)
 
 ### Added
-- Unit tests for the parser, usage-response decoding, credentials decoding, session detection, the updater's install step, rate-limit handling, formatting and layout helpers (132 tests)
+- Unit tests for the parser, usage-response decoding, credentials decoding, session detection, the updater's install step, rate-limit handling, formatting and layout helpers (134 tests)
 - Widgets say "Open the app to sync" when they have no data, and the large widget flags data older than 15 minutes
 
 ---

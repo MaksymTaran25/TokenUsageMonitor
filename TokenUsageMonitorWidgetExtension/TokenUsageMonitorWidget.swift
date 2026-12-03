@@ -26,20 +26,23 @@ struct Provider: TimelineProvider {
         completion(Timeline(entries: [entry], policy: .after(next)))
     }
 
-    /// The snapshot the main app last wrote into this extension's container.
+    /// The snapshot the main app last wrote.
     ///
-    /// The widget cannot work the numbers out itself. It is sandboxed, so its home folder
-    /// is its own container: Claude Code's logs under ~/.claude and the Keychain item
-    /// are both out of reach. The app does the reading and leaves the result here.
+    /// The widget cannot work the numbers out itself. It is sandboxed: Claude Code's logs
+    /// under ~/.claude and the Keychain item are both out of reach. The app does the
+    /// reading and leaves the result in its Application Support folder, the one place
+    /// outside the sandbox this extension may read (see `sharedSnapshotURL`).
     private func loadSnapshot() -> UsageSnapshot {
-        guard let url      = sharedSnapshotURL(),
-              let data     = try? Data(contentsOf: url),
-              let snapshot = try? JSONDecoder().decode(UsageSnapshot.self, from: data)
-        else {
-            widgetLogger.debug("Widget refresh: no snapshot from the app yet")
+        guard let url = sharedSnapshotURL() else { return .placeholder }
+        do {
+            let snapshot = try JSONDecoder().decode(UsageSnapshot.self, from: Data(contentsOf: url))
+            widgetLogger.debug("Widget refresh: snapshot loaded")
+            return snapshot
+        } catch {
+            // The file is missing until the app has run once. Any other reason is worth a look.
+            widgetLogger.debug("Widget refresh: no snapshot (\(error.localizedDescription, privacy: .public))")
             return .placeholder
         }
-        return snapshot
     }
 }
 

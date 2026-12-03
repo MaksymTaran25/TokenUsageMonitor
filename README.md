@@ -132,7 +132,7 @@ After launching, add widgets by right-clicking the desktop → **Edit Widgets** 
 1. **Credentials** come from the Keychain item Claude Code already maintains, so there is no token to paste in. Access is read-only: the app never refreshes, replaces or deletes them.
 2. **Rate limits** come from Anthropic's OAuth usage endpoint (`/api/oauth/usage`), polled every 5 minutes by default. After a 429 the app waits for the time in `Retry-After` (or backs off exponentially when there is none) before it asks again.
 3. **Token counts** come from Claude Code's local JSONL transcripts in `~/.claude/projects/`.
-4. **Widgets** read a snapshot the app writes into the widget extension's own sandbox container. That avoids App Groups, which need a paid Apple Developer account.
+4. **Widgets** read a snapshot the app writes to `~/Library/Application Support/TokenUsageMonitor/`. The widget extension is sandboxed and its entitlements give it read-only access to that one folder. That avoids App Groups, which need a paid Apple Developer account, and it keeps the app out of the widget's sandbox container, which macOS guards against apps that are not signed by the same team.
 
 ### Counting tokens accurately
 
@@ -206,7 +206,7 @@ The suite covers the transcript parser (de-duplication, windows, malformed input
 Go to **System Settings → Privacy & Security** and click **Open Anyway**. The app is signed ad hoc and not notarized (see [Build from source](#option-3---build-from-source)), so macOS cannot name its developer.
 
 **Widgets show "No data"**
-Open the main app at least once so it can fetch and write data to the shared container. Then right-click a widget → **Edit Widget** to force a refresh.
+Open the main app at least once so it can fetch the data and write the snapshot the widgets read. Then right-click a widget → **Edit Widget** to force a refresh.
 
 **Popover says "Not signed in" / widgets show "No quota data"**
 The quota bars come from Anthropic's OAuth endpoint, which requires:
@@ -217,6 +217,9 @@ Until then the menu bar shows the token total for the selected window instead of
 
 **Token breakdown shows 0 or no activity**
 Make sure `~/.claude/projects/` exists and contains JSONL conversation logs. These are written by Claude Code as you use it.
+
+**Widgets show an old design or old numbers after an update**
+macOS can keep running the widget of another copy of the app, for example one left in a build folder (`dist/`, Xcode's DerivedData) or in the Trash. Keep one copy, in Applications, delete the others and empty the Trash, then open the app again.
 
 **Widgets stop updating**
 macOS may suspend widget timelines to save power. Open the main app to trigger a manual refresh, which also calls `WidgetCenter.shared.reloadAllTimelines()`.
