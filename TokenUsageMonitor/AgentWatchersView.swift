@@ -99,7 +99,7 @@ private struct SessionRow: View {
 
             Spacer()
 
-            Text("PID \(session.id)")
+            Text(verbatim: "PID \(session.id)")   // verbatim: no thousands separator in a process id
                 .font(.system(size: 9, design: .monospaced))
                 .foregroundStyle(.tertiary)
         }
