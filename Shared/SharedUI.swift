@@ -12,5 +12,7 @@ func modelSwatchColor(_ name: String) -> Color {
     if lower.contains("opus")   { return .purple }
     if lower.contains("sonnet") { return .cyan }
     if lower.contains("haiku")  { return .mint }
+    if lower.contains("fable")  { return .indigo }
+    if lower.contains("mythos") { return .pink }
     return .gray
 }

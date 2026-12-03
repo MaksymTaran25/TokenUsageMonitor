@@ -88,22 +88,20 @@ struct ModelSnapshot: Codable, Identifiable {
 
     var formattedTotal: String { formatTokens(totalTokens) }
 
+    /// "claude-opus-4-6" becomes "Opus 4.6". Works for any Claude family, in both the
+    /// current naming (family, then version) and the older one ("claude-3-5-sonnet-20241022").
+    /// Anything that is not a Claude model id is returned unchanged.
     var shortName: String {
         let lower = model.lowercased()
-        for family in ["opus", "sonnet", "haiku"] {
-            guard lower.contains(family) else { continue }
-            let after = lower.components(separatedBy: family).last ?? ""
-            let digits = after
-                .trimmingCharacters(in: CharacterSet(charactersIn: "-"))
-                .split(separator: "-")
-                .filter { $0.allSatisfy(\.isNumber) }
-                .prefix(2)
-            if digits.count >= 2 {
-                return "\(family.capitalized) \(digits[0]).\(digits[1])"
-            }
-            return family.capitalized
-        }
-        return model
+        guard let prefix = lower.range(of: "claude-") else { return model }
+        let parts = lower[prefix.upperBound...].split(separator: "-")
+
+        guard let family = parts.first(where: { $0.allSatisfy(\.isLetter) }) else { return model }
+        // Version numbers are one or two digits; the eight-digit release date is not one.
+        let version = parts.filter { $0.count <= 2 && $0.allSatisfy(\.isNumber) }.prefix(2)
+
+        let name = String(family).capitalized
+        return version.isEmpty ? name : "\(name) \(version.joined(separator: "."))"
     }
 }
 
@@ -172,8 +170,13 @@ func isVersion(_ candidate: String, newerThan current: String) -> Bool {
     return false
 }
 
+/// Compact token count: 999, 16k, 1.5M, 1.25B.
+/// Each threshold sits where the smaller unit would round up to 1000 of itself, so the
+/// result is never "1000k" or "1000.0M".
 func formatTokens(_ n: Int) -> String {
-    if n >= 1_000_000 { return String(format: "%.1fM", Double(n) / 1_000_000) }
-    if n >= 1_000     { return String(format: "%.0fk", Double(n) / 1_000) }
+    let value = Double(n)
+    if value >= 999_950_000 { return String(format: "%.2fB", value / 1_000_000_000) }
+    if value >= 999_500     { return String(format: "%.1fM", value / 1_000_000) }
+    if value >= 1_000       { return String(format: "%.0fk", value / 1_000) }
     return "\(n)"
 }

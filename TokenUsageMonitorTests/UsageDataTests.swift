@@ -16,13 +16,27 @@ final class UsageDataTests: XCTestCase {
     func testFormatTokens_thousands() {
         XCTAssertEqual(formatTokens(1_000), "1k")
         XCTAssertEqual(formatTokens(15_500), "16k")
-        XCTAssertEqual(formatTokens(999_999), "1000k")
+        XCTAssertEqual(formatTokens(999_499), "999k")
     }
 
     func testFormatTokens_millions() {
         XCTAssertEqual(formatTokens(1_000_000), "1.0M")
         XCTAssertEqual(formatTokens(1_500_000), "1.5M")
         XCTAssertEqual(formatTokens(156_300_000), "156.3M")
+        XCTAssertEqual(formatTokens(999_949_999), "999.9M")
+    }
+
+    func testFormatTokens_billions() {
+        XCTAssertEqual(formatTokens(1_000_000_000), "1.00B")
+        XCTAssertEqual(formatTokens(1_249_229_222), "1.25B")
+        XCTAssertEqual(formatTokens(12_500_000_000), "12.50B")
+    }
+
+    func testFormatTokens_neverShowsAThousandOfTheSmallerUnit() {
+        XCTAssertEqual(formatTokens(999_500), "1.0M")
+        XCTAssertEqual(formatTokens(999_999), "1.0M")
+        XCTAssertEqual(formatTokens(999_950_000), "1.00B")
+        XCTAssertEqual(formatTokens(999_999_999), "1.00B")
     }
 
     // MARK: - isVersion(_:newerThan:)
@@ -103,9 +117,25 @@ final class UsageDataTests: XCTestCase {
         XCTAssertEqual(m.shortName, "Haiku 4.5")
     }
 
+    func testShortName_anyClaudeFamily() {
+        XCTAssertEqual(makeModel("claude-fable-5-2").shortName, "Fable 5.2")
+        XCTAssertEqual(makeModel("claude-mythos-5-2-20261101").shortName, "Mythos 5.2")
+    }
+
+    func testShortName_olderNaming_versionBeforeFamily() {
+        XCTAssertEqual(makeModel("claude-3-5-sonnet-20241022").shortName, "Sonnet 3.5")
+        XCTAssertEqual(makeModel("claude-3-opus-20240229").shortName, "Opus 3")
+    }
+
+    func testShortName_singleVersionNumberAndProviderPrefix() {
+        XCTAssertEqual(makeModel("claude-opus-4-20250514").shortName, "Opus 4")
+        XCTAssertEqual(makeModel("us.anthropic.claude-opus-4-6-v1:0").shortName, "Opus 4.6")
+    }
+
     func testShortName_unknownModel_returnsRaw() {
-        let m = makeModel("gpt-4o")
-        XCTAssertEqual(m.shortName, "gpt-4o")
+        XCTAssertEqual(makeModel("gpt-4o").shortName, "gpt-4o")
+        XCTAssertEqual(makeModel("<synthetic>").shortName, "<synthetic>")
+        XCTAssertEqual(makeModel("claude-").shortName, "claude-")
     }
 
     // MARK: - UsageSnapshot.primaryBucket
