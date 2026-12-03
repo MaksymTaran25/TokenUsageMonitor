@@ -54,7 +54,7 @@
 - **Menu bar app** - live percentage display of your current rate limit usage
 - **Three widget sizes** - small, medium, and large desktop widgets via WidgetKit
 - **Weekly widget** - dedicated small widget for seven-day usage tracking
-- **Token breakdown** - per-model stats (Opus, Sonnet, Haiku) parsed from local Claude logs
+- **Token breakdown** - per-model stats parsed from local Claude logs; works without signing in
 - **Monthly summary** - 30-day cumulative token and message counts
 - **Customizable layout** - show/hide and drag-to-reorder sections in the menu bar popover
 - **Time windows** - switch between 24h, 7-day, and 30-day views for token stats
@@ -68,8 +68,9 @@
 - **Claude Code CLI** installed and signed in:
   ```bash
   npm install -g @anthropic-ai/claude-code
-  claude login
+  claude            # then type /login
   ```
+  Signing in is only needed for the quota bars. Token counts come from local logs and work without it.
 - A **Claude Pro, Max, or Team** subscription (free plans do not expose usage data)
 
 ## Install
@@ -138,7 +139,7 @@ Adding up every `usage` object in the transcripts gives a number about three tim
 
 The parser therefore counts each response once, keyed on `message.id` + `requestId`, and keeps the final count when a streamed response was logged with a partial one first. Totals are input + output + cache-write + cache-read tokens.
 
-The transcripts also grow into gigabytes, nearly all of it conversation content. Files are memory-mapped, scanned for lines that mention `"usage"`, and only those lines reach the JSON decoder; one pass serves both the selected window and the 30-day summary. On a 1.9 GB log directory (Apple M5 Max) a refresh went from 26 s and 2.7 GB of memory to 3.5 s and 0.5 GB.
+The transcripts also grow into gigabytes, nearly all of it conversation content. Files are memory-mapped, scanned for lines that mention `"usage"`, and only those lines reach the JSON decoder. One pass produces all three windows (24 hours, 7 days, 30 days), so switching between them is instant and never touches the disk or the network. On a 1.9 GB log directory (Apple M5 Max) a refresh went from 26 s and 2.7 GB of memory to about 4 s and 0.5 GB.
 
 ### Privacy
 
@@ -151,6 +152,7 @@ The transcripts also grow into gigabytes, nearly all of it conversation content.
 ```
 Shared/                              # Compiled into the app, the widget and the tests
 ├── UsageData.swift                  # Models and pure helpers
+├── SharedUI.swift                   # Model colors
 ├── Constants.swift
 └── AppLogger.swift                  # OSLog categories
 TokenUsageMonitor/                   # Menu bar app
@@ -163,9 +165,12 @@ TokenUsageMonitor/                   # Menu bar app
 ├── KeychainStore.swift              # Read-only Keychain access through /usr/bin/security
 ├── MenuBarView.swift                # Popover UI
 ├── SettingsManager.swift            # Preferences
+├── ThemeManager.swift               # Color themes
 ├── NotificationService.swift        # Threshold notifications
+├── LaunchAtLoginService.swift
 ├── UpdateService.swift              # Update check and install
-├── AgentWatchersService.swift       # Detects running Claude Code sessions
+├── AgentProcessMatcher.swift        # Recognises Claude Code sessions in the process table
+├── AgentWatchersService.swift       # Polls for sessions, focuses their windows
 └── AgentWatchersView.swift
 TokenUsageMonitorWidgetExtension/    # Small, medium, large and weekly widgets
 TokenUsageMonitorTests/              # Unit tests (no network, no Keychain)
@@ -188,7 +193,7 @@ Run the tests from the command line (this is what CI runs on every push):
 xcodegen generate && xcodebuild test -scheme TokenUsageMonitor -destination 'platform=macOS' -only-testing:TokenUsageMonitorTests CODE_SIGNING_ALLOWED=NO
 ```
 
-The suite covers the transcript parser (de-duplication, windows, malformed input), every usage-response shape the endpoint has returned, credentials decoding, and version comparison. It uses temporary directories and fixture JSON, so it needs no Claude account.
+The suite covers the transcript parser (de-duplication, windows, malformed input), every usage-response shape the endpoint has returned, credentials decoding, session detection against real `ps` output, and the formatting helpers. It uses temporary directories and fixture data, so it needs no Claude account.
 
 ## Troubleshooting
 
@@ -198,10 +203,12 @@ Go to **System Settings → Privacy & Security** and click **Open Anyway**.
 **Widgets show "No data"**
 Open the main app at least once so it can fetch and write data to the shared container. Then right-click a widget → **Edit Widget** to force a refresh.
 
-**"No quota data" in widgets / menu bar shows "–%"**
-The app reads rate limit data from Anthropic's OAuth endpoint. This requires:
-- Claude Code CLI to be installed and signed in (`claude login`)
+**Popover says "Not signed in" / widgets show "No quota data"**
+The quota bars come from Anthropic's OAuth endpoint, which requires:
+- Claude Code CLI to be installed and signed in (run `claude`, then `/login`)
 - A Claude Pro, Max, or Team subscription (free plans do not expose usage data)
+
+Until then the menu bar shows the token total for the selected window instead of a percentage, and the token breakdown keeps working.
 
 **Token breakdown shows 0 or no activity**
 Make sure `~/.claude/projects/` exists and contains JSONL conversation logs. These are written by Claude Code as you use it.

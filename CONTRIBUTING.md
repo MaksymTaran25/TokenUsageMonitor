@@ -14,7 +14,7 @@ Thanks for your interest in contributing. This is a personal open-source project
 - macOS 14.0 (Sonoma) or later
 - Xcode 16+
 - [XcodeGen](https://github.com/yonaskolb/XcodeGen): `brew install xcodegen`
-- Claude Code CLI installed and signed in: `npm install -g @anthropic-ai/claude-code && claude login`
+- Claude Code CLI installed and signed in: `npm install -g @anthropic-ai/claude-code`, then run `claude` and type `/login`
 - A Claude Pro, Max, or Team subscription
 
 **Getting started:**

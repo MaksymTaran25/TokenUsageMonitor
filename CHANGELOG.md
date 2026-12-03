@@ -6,21 +6,24 @@ All notable changes to Token Usage Monitor are documented here.
 
 ### Fixed
 - Token and message counts were about three times too high. Claude Code logs one line per content block of a response and each line repeats the whole response's usage; the parser now counts every response once (keyed on message id + request id) and uses the final count for streamed responses
+- Token counts stay visible when quota data is unavailable (not signed in, offline, rate limited). The problem is shown as a banner above them instead of replacing the whole popover
+- Totals of a billion tokens or more read "1.25B" instead of "1249.2M", and model names are shortened for every Claude family ("Fable 5.2"), not only Opus, Sonnet and Haiku
 - Menu bar icon now appears reliably when the app is launched at login
 - The usage request sends a real `User-Agent` (app name, version and repository) instead of a placeholder
 - CI reported success even when tests failed; the workflow now fails on a failing test or build
 
 ### Changed
-- Log parsing reads the transcripts once per refresh instead of twice, memory-maps them, and only decodes lines that carry usage. On a 1.9 GB log directory a refresh went from 26 s and 2.7 GB of memory to 3.5 s and 0.5 GB
+- Log parsing reads the transcripts once per refresh instead of twice, memory-maps them, and only decodes lines that carry usage. On a 1.9 GB log directory a refresh went from 26 s and 2.7 GB of memory to about 4 s and 0.5 GB
+- Switching between 24 hours, 7 days and 30 days is instant: all three are computed in the same pass, so a switch no longer re-reads the logs or calls the API
 - Quota sections are named "Current session" and "Weekly limits", matching Claude's own labels
 - Extra usage can be shown as an optional section
-- Agent Watchers only lists real Claude Code sessions, once per project, instead of every process with "claude" in its name
+- Agent Watchers only lists real Claude Code sessions (started in a terminal or by the Claude desktop app), once per project, instead of every process with "claude" in its command line
 - Credentials are read without holding the refresh token in memory; if Claude Code's Keychain entry contains non-ASCII text it is now decoded correctly
 - The updater passes paths to its install step as arguments instead of writing a temporary script
 - App version is defined once in `project.yml`
 
 ### Added
-- Unit tests for the parser, usage-response decoding, credentials decoding and version comparison (66 tests)
+- Unit tests for the parser, usage-response decoding, credentials decoding, session detection and formatting (81 tests)
 - Widgets say "Open the app to sync" when they have no data, and the large widget flags data older than 15 minutes
 
 ---
