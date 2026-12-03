@@ -18,6 +18,8 @@ enum Constants {
     enum Refresh {
         static let defaultIntervalSeconds: Int      = 300   // 5 minutes
         static let maxBackoffSeconds:      TimeInterval = 1800  // 30 minutes
+        /// The shortest wait after a "rate limited" answer, whatever the server names.
+        static let minRetrySeconds:        TimeInterval = 10
     }
 
     /// OAuth credential handling.
@@ -29,6 +31,8 @@ enum Constants {
     /// Network request settings.
     enum API {
         static let timeoutSeconds: TimeInterval = 15
+        /// After an answer with data, the endpoint is not asked again for this long.
+        static let minimumSpacingSeconds: TimeInterval = 30
     }
 
     /// Local JSONL log parsing.

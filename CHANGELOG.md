@@ -12,6 +12,7 @@ All notable changes to Token Usage Monitor are documented here.
 - Token counts stay visible when quota data is unavailable (not signed in, offline, rate limited). The problem is shown as a banner above them instead of replacing the whole popover
 - Totals of a billion tokens or more read "1.25B" instead of "1249.2M", and model names are shortened for every Claude family ("Fable 5.2"), not only Opus, Sonnet and Haiku
 - Updating no longer copies the new version into the old app bundle, which left behind any file the new version had dropped and broke the bundle's code signature. The new app is staged next to the old one and swapped in, and a failed update leaves the installed app untouched
+- A "rate limited" answer from the usage API no longer looks like a hang. The app waits for the time the API names and then fetches again on its own; before, it ignored that time, every click on Refresh sent another request and pushed the next automatic try back, up to 30 minutes, and the slower pace stayed after the limit was over. Refresh still updates the token counts meanwhile, and the banner says when the limits will update
 - Small widgets say "No quota data - open the app for details" when the app is running but has no quota, instead of telling you to open an app that is already open
 - Menu bar icon now appears reliably when the app is launched at login
 - The usage request sends a real `User-Agent` (app name, version and repository) instead of a placeholder
@@ -37,7 +38,7 @@ All notable changes to Token Usage Monitor are documented here.
 - Releases are signed ad hoc and stripped: the signature names no developer, nothing lets a debugger attach, and the binaries no longer contain the path of the folder they were built in. Building from source needs no Apple developer account or team ID (`./build.sh`)
 
 ### Added
-- Unit tests for the parser, usage-response decoding, credentials decoding, session detection, the updater's install step, formatting and layout helpers (120 tests)
+- Unit tests for the parser, usage-response decoding, credentials decoding, session detection, the updater's install step, rate-limit handling, formatting and layout helpers (132 tests)
 - Widgets say "Open the app to sync" when they have no data, and the large widget flags data older than 15 minutes
 
 ---

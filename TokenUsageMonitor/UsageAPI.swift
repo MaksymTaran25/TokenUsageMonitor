@@ -16,7 +16,8 @@ import OSLog
 
 enum UsageAPIError: Error, LocalizedError {
     case unauthorized
-    case rateLimited
+    /// HTTP 429, with the wait from its `Retry-After` header when it had one.
+    case rateLimited(retryAfter: TimeInterval?)
     case httpError(Int)
     case noData
     case parseError
@@ -26,7 +27,7 @@ enum UsageAPIError: Error, LocalizedError {
         case .unauthorized:
             return "Token expired. Run claude in Terminal to refresh your session."
         case .rateLimited:
-            return nil // handled gracefully in UI as 100% usage
+            return nil // shown as a banner above the last known limits
         case .httpError(let code):
             return "Server returned HTTP \(code)."
         case .noData:
@@ -61,11 +62,28 @@ struct UsageAPI {
         switch http.statusCode {
         case 200:       break
         case 401, 403:  throw UsageAPIError.unauthorized
-        case 429:       throw UsageAPIError.rateLimited
+        case 429:
+            throw UsageAPIError.rateLimited(
+                retryAfter: retryAfter(from: http.value(forHTTPHeaderField: "Retry-After")))
         default:        throw UsageAPIError.httpError(http.statusCode)
         }
 
         return try parseBuckets(data)
+    }
+
+    /// The wait a `Retry-After` header asks for: a number of seconds, or an HTTP date.
+    /// Nil when the header is missing or says neither.
+    static func retryAfter(from value: String?, now: Date = Date()) -> TimeInterval? {
+        guard let value = value?.trimmingCharacters(in: .whitespaces), !value.isEmpty else { return nil }
+        if let seconds = TimeInterval(value) {
+            return seconds.isFinite && seconds >= 0 ? seconds : nil
+        }
+        let format = DateFormatter()
+        format.locale = Locale(identifier: "en_US_POSIX")
+        format.timeZone = TimeZone(identifier: "GMT")
+        format.dateFormat = "EEE, dd MMM yyyy HH:mm:ss 'GMT'"
+        guard let date = format.date(from: value) else { return nil }
+        return max(0, date.timeIntervalSince(now))
     }
 
     // MARK: - Response parsing

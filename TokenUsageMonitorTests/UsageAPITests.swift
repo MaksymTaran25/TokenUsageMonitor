@@ -188,4 +188,28 @@ final class UsageAPITests: XCTestCase {
         XCTAssertTrue(UsageAPI.userAgent.hasPrefix("TokenUsageMonitor/"))
         XCTAssertTrue(UsageAPI.userAgent.contains("github.com/MaksymTaran25/TokenUsageMonitor"))
     }
+
+    // MARK: - Retry-After
+
+    func testRetryAfter_seconds() {
+        XCTAssertEqual(UsageAPI.retryAfter(from: "185"), 185)
+        XCTAssertEqual(UsageAPI.retryAfter(from: " 30 "), 30)
+        XCTAssertEqual(UsageAPI.retryAfter(from: "0"), 0)
+    }
+
+    func testRetryAfter_httpDate_isTheTimeLeftUntilIt() {
+        let now = Date(timeIntervalSince1970: 1_796_274_000)   // Thu, 03 Dec 2026 05:00:00 GMT
+        XCTAssertEqual(UsageAPI.retryAfter(from: "Thu, 03 Dec 2026 05:02:00 GMT", now: now), 120)
+        // A date that has passed means "now", not a negative wait.
+        XCTAssertEqual(UsageAPI.retryAfter(from: "Thu, 03 Dec 2026 04:59:00 GMT", now: now), 0)
+    }
+
+    func testRetryAfter_missingOrUnreadable_isNil() {
+        XCTAssertNil(UsageAPI.retryAfter(from: nil))
+        XCTAssertNil(UsageAPI.retryAfter(from: ""))
+        XCTAssertNil(UsageAPI.retryAfter(from: "soon"))
+        XCTAssertNil(UsageAPI.retryAfter(from: "-5"))
+        XCTAssertNil(UsageAPI.retryAfter(from: "nan"))
+        XCTAssertNil(UsageAPI.retryAfter(from: "inf"))
+    }
 }

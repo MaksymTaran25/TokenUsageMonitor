@@ -59,7 +59,7 @@
 - **Last 30 days** - cumulative token and message counts
 - **Customizable layout** - show, hide and reorder sections in the menu bar popover
 - **Time windows** - switch between 24h, 7-day, and 30-day views for token stats
-- **Rate limit handling** - graceful fallback when API returns 429, shows last known data
+- **Rate limit handling** - when the API returns 429 the app keeps the last known limits, waits for the time the API names and says when it will fetch again
 - **Auto-refresh** - polls usage data every 5 minutes in the background
 - **Agent Watchers** - floating panel that detects active Claude Code sessions and shows their project directories; click a session to bring the app it runs in (Terminal, the Claude app, an editor) to the front
 
@@ -130,7 +130,7 @@ After launching, add widgets by right-clicking the desktop → **Edit Widgets** 
 ```
 
 1. **Credentials** come from the Keychain item Claude Code already maintains, so there is no token to paste in. Access is read-only: the app never refreshes, replaces or deletes them.
-2. **Rate limits** come from Anthropic's OAuth usage endpoint (`/api/oauth/usage`), polled every 5 minutes by default, with exponential backoff after a 429.
+2. **Rate limits** come from Anthropic's OAuth usage endpoint (`/api/oauth/usage`), polled every 5 minutes by default. After a 429 the app waits for the time in `Retry-After` (or backs off exponentially when there is none) before it asks again.
 3. **Token counts** come from Claude Code's local JSONL transcripts in `~/.claude/projects/`.
 4. **Widgets** read a snapshot the app writes into the widget extension's own sandbox container. That avoids App Groups, which need a paid Apple Developer account.
 
@@ -160,6 +160,7 @@ TokenUsageMonitor/                   # Menu bar app
 ├── TokenUsageMonitorApp.swift       # Entry point (MenuBarExtra)
 ├── DataManager.swift                # Refresh loop, backoff, published state
 ├── UsageAPI.swift                   # Usage endpoint client and response decoding
+├── QuotaRequestGate.swift           # When the usage endpoint may be asked again (rate limits)
 ├── UsageParser.swift                # Transcript scanner and aggregation
 ├── OAuthManager.swift               # Credential loading (Keychain, then file fallback)
 ├── OAuthCredentials.swift           # Decoding Claude Code's credentials document
@@ -197,7 +198,7 @@ Run the tests from the command line (this is what CI runs on every push):
 xcodegen generate && xcodebuild test -scheme TokenUsageMonitor -destination 'platform=macOS' -only-testing:TokenUsageMonitorTests CODE_SIGNING_ALLOWED=NO
 ```
 
-The suite covers the transcript parser (de-duplication, windows, malformed input), every usage-response shape the endpoint has returned, credentials decoding, session detection against real `ps` output, the updater's install step (run for real against throwaway folders), and the formatting helpers. It uses temporary directories and fixture data, so it needs no Claude account.
+The suite covers the transcript parser (de-duplication, windows, malformed input), every usage-response shape the endpoint has returned, credentials decoding, session detection against real `ps` output, the updater's install step (run for real against throwaway folders), the waiting rules after a rate limit, and the formatting helpers. It uses temporary directories and fixture data, so it needs no Claude account.
 
 ## Troubleshooting
 

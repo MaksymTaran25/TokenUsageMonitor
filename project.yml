@@ -70,6 +70,7 @@ targets:
         createIntermediateGroups: true
       - path: TokenUsageMonitor/UsageParser.swift
       - path: TokenUsageMonitor/UsageAPI.swift
+      - path: TokenUsageMonitor/QuotaRequestGate.swift
       - path: TokenUsageMonitor/OAuthCredentials.swift
       - path: TokenUsageMonitor/KeychainStore.swift
       - path: TokenUsageMonitor/AgentProcessMatcher.swift

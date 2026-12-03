@@ -34,7 +34,7 @@ Press `Cmd+R` in Xcode to build and run.
 See [Project Structure](README.md#project-structure) in the README. The short version:
 
 - `Shared/` is compiled into the app, the widget extension and the tests. Keep it free of UI and of anything a sandboxed widget cannot do.
-- `TokenUsageMonitor/` is the menu bar app. Logic that can be tested without the network or the Keychain lives in its own file (`UsageParser.swift`, `UsageAPI.swift`, `OAuthCredentials.swift`) and is listed under the test target in `project.yml`.
+- `TokenUsageMonitor/` is the menu bar app. Logic that can be tested without the network or the Keychain lives in its own file (`UsageParser.swift`, `UsageAPI.swift`, `QuotaRequestGate.swift`, `OAuthCredentials.swift`) and is listed under the test target in `project.yml`.
 - `TokenUsageMonitorTests/` holds the unit tests.
 
 ## Running tests

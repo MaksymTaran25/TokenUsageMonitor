@@ -385,9 +385,10 @@ struct MenuBarView: View {
             Image(systemName: "clock.badge.exclamationmark")
                 .font(.system(size: 10))
                 .foregroundStyle(.orange)
-            Text("API rate limited - showing last known data")
+            rateLimitedText
                 .font(.system(size: 10))
                 .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .padding(.vertical, 6)
         .padding(.horizontal, 10)
@@ -397,6 +398,14 @@ struct MenuBarView: View {
                 .fill(Color.orange.opacity(0.06))
         )
         .padding(.bottom, 8)
+    }
+
+    /// Says when the limits will be fetched again, so a rate limit does not look like a hang.
+    private var rateLimitedText: Text {
+        if let retry = dm.quotaRetryDate, retry > Date() {
+            return Text("Rate limited by the API - limits update at ") + Text(retry, style: .time)
+        }
+        return Text("Rate limited by the API - showing the last known limits")
     }
 
     private var loadingView: some View {
