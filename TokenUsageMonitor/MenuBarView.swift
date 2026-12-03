@@ -101,8 +101,8 @@ struct MenuBarView: View {
                 emptyTokenState
             }
         default:
-            // Any API bucket (session, weekly, five_hour, seven_day, extra_usage, etc.)
-            if let bucket = dm.snapshot.buckets.first(where: { $0.name == id }) {
+            // A quota bar. The weekly section also shows the weekly limits for single models.
+            ForEach(dm.snapshot.buckets.filter { $0.name == id || (id == "seven_day" && $0.isScopedWeekly) }) { bucket in
                 QuotaBarView(bucket: bucket)
             }
         }

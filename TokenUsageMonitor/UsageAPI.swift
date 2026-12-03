@@ -75,6 +75,10 @@ struct UsageAPI {
     /// The endpoint is undocumented and its shape has changed before, so this accepts
     /// either an object keyed by bucket name or an array of named buckets, and skips
     /// members that are not buckets (for example `null` placeholders).
+    ///
+    /// Newer responses also carry a `limits` array. It is the only place a weekly limit
+    /// for a single model appears, so those are read from it; the session and all-models
+    /// limits are taken from it too when their own keys are missing.
     static func parseBuckets(_ data: Data) throws -> [QuotaBucket] {
         if let raw = String(data: data, encoding: .utf8) {
             Logger.data.debug("API raw response: \(raw.prefix(1000))")
@@ -91,6 +95,9 @@ struct UsageAPI {
                 if let d = value as? [String: Any], let b = makeBucket(name: key, d: d) {
                     buckets.append(b)
                 }
+            }
+            for b in limitBuckets(dict["limits"]) where !buckets.contains(where: { $0.name == b.name }) {
+                buckets.append(b)
             }
         } else if let array = obj as? [[String: Any]] {
             for item in array {
@@ -119,19 +126,52 @@ struct UsageAPI {
         else if let v = d["used_percentage"] as? Int     { utilization = Double(v) }
         else if let v = d["percent_used"] as? Double     { utilization = v }
         else {
-            Logger.data.warning("Bucket '\(name)' has no recognized utilization field. Keys: \(Array(d.keys))")
+            // Expected for members that are not limits, such as "extra_usage" when it is off.
+            Logger.data.debug("Member '\(name)' has no recognized utilization field. Keys: \(Array(d.keys))")
             return nil
         }
 
-        // Try multiple reset field names and formats
-        var resetsAt: Date?
-        if let str = d["resets_at"] as? String {
-            resetsAt = parseISO8601(str)
-        } else if let epoch = d["resets_at"] as? Double {
-            // Unix timestamp (seconds or milliseconds)
-            resetsAt = epoch > 1e12 ? Date(timeIntervalSince1970: epoch / 1000) : Date(timeIntervalSince1970: epoch)
-        }
+        return QuotaBucket(name: name, utilization: utilization, resetsAt: resetDate(d["resets_at"]))
+    }
 
-        return QuotaBucket(name: name, utilization: utilization, resetsAt: resetsAt)
+    /// Buckets from the `limits` array. An entry looks like
+    ///
+    ///     {"kind": "weekly_scoped", "percent": 26, "resets_at": "2026-12-05T02:00:00Z",
+    ///      "scope": {"model": {"display_name": "Fable"}}}
+    ///
+    /// and is given the name its keyed counterpart has, or would have: "five_hour",
+    /// "seven_day", "seven_day_fable". Kinds without such a name are skipped.
+    private static func limitBuckets(_ value: Any?) -> [QuotaBucket] {
+        guard let limits = value as? [[String: Any]] else { return [] }
+        return limits.compactMap { limit in
+            guard let kind = limit["kind"] as? String,
+                  let percent = limit["percent"] as? Double ?? (limit["percent"] as? Int).map(Double.init)
+            else { return nil }
+
+            let name: String
+            switch kind {
+            case "session":    name = "five_hour"
+            case "weekly_all": name = "seven_day"
+            case "weekly_scoped":
+                let scope = limit["scope"] as? [String: Any]
+                guard let model = (scope?["model"] as? [String: Any])?["display_name"] as? String else { return nil }
+                // "Fable" becomes "fable", so the name has the shape of the keyed ones.
+                let suffix = model.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }).joined(separator: "_")
+                guard !suffix.isEmpty else { return nil }
+                name = QuotaBucket.scopedWeeklyPrefix + suffix
+            default:
+                return nil
+            }
+            return QuotaBucket(name: name, utilization: percent, resetsAt: resetDate(limit["resets_at"]))
+        }
+    }
+
+    /// A reset time, given as an ISO 8601 string or as a Unix timestamp in seconds or milliseconds.
+    private static func resetDate(_ value: Any?) -> Date? {
+        if let string = value as? String { return parseISO8601(string) }
+        if let epoch = value as? Double {
+            return Date(timeIntervalSince1970: epoch > 1e12 ? epoch / 1000 : epoch)
+        }
+        return nil
     }
 }

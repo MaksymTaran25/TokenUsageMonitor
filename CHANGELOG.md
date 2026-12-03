@@ -6,6 +6,7 @@ All notable changes to Token Usage Monitor are documented here.
 
 ### Fixed
 - Token and message counts were two to three times too high. Claude Code logs one line per content block of a response and each line repeats the whole response's usage; the parser now counts every response once (keyed on message id + request id) and uses the final count for streamed responses
+- The weekly limit for a single model (for example "Weekly · Fable") was missing. The usage endpoint lists it only in a newer `limits` array, which is now read; the bar appears under the weekly one in the popover and in the medium and large widgets
 - Token counts stay visible when quota data is unavailable (not signed in, offline, rate limited). The problem is shown as a banner above them instead of replacing the whole popover
 - Totals of a billion tokens or more read "1.25B" instead of "1249.2M", and model names are shortened for every Claude family ("Fable 5.2"), not only Opus, Sonnet and Haiku
 - Updating no longer copies the new version into the old app bundle, which left behind any file the new version had dropped and broke the bundle's code signature. The new app is staged next to the old one and swapped in, and a failed update leaves the installed app untouched
@@ -25,7 +26,7 @@ All notable changes to Token Usage Monitor are documented here.
 - App version is defined once in `project.yml`
 
 ### Added
-- Unit tests for the parser, usage-response decoding, credentials decoding, session detection, the updater's install step and formatting (87 tests)
+- Unit tests for the parser, usage-response decoding, credentials decoding, session detection, the updater's install step and formatting (95 tests)
 - Widgets say "Open the app to sync" when they have no data, and the large widget flags data older than 15 minutes
 
 ---

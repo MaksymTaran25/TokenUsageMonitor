@@ -47,6 +47,97 @@ final class UsageAPITests: XCTestCase {
         XCTAssertEqual(result.map(\.name), ["five_hour"])
     }
 
+    // MARK: - The limits array
+
+    /// What the endpoint returned in December 2026, cut down to one member of each kind.
+    private let responseWithLimits = """
+    {
+      "five_hour": {"utilization": 43.0, "utilization_precise": 42.1, "resets_at": "2026-12-03T02:30:00.804670+00:00"},
+      "seven_day": {"utilization": 14.0, "utilization_precise": 13.8, "resets_at": "2026-12-05T02:00:00.804697+00:00"},
+      "seven_day_opus": null,
+      "extra_usage": {"is_enabled": false, "utilization": null},
+      "spend": {"percent": 0, "enabled": false},
+      "seven_day_breakdown": {"rows": [{"key": "claude_code", "percent": 85}]},
+      "limits": [
+        {"kind": "session", "group": "session", "percent": 43,
+         "resets_at": "2026-12-03T02:30:00.804670+00:00", "scope": null},
+        {"kind": "weekly_all", "group": "weekly", "percent": 14,
+         "resets_at": "2026-12-05T02:00:00.804697+00:00", "scope": null},
+        {"kind": "weekly_scoped", "group": "weekly", "percent": 26,
+         "resets_at": "2026-12-05T02:00:00.804894+00:00",
+         "scope": {"model": {"id": null, "display_name": "Fable"}, "surface": null}}
+      ]
+    }
+    """
+
+    func testParseBuckets_limitsArray_addsTheWeeklyLimitForOneModel() throws {
+        let result = try buckets(responseWithLimits)
+        XCTAssertEqual(result.map(\.name), ["five_hour", "seven_day", "seven_day_fable"])
+        XCTAssertEqual(result.map(\.utilization), [43, 14, 26])
+        XCTAssertEqual(result[2].displayName, "Weekly · Fable")
+        XCTAssertEqual(result[2].resetsAt, parseISO8601("2026-12-05T02:00:00.804894+00:00"))
+        XCTAssertNotNil(result[2].resetsAt, "six fractional digits and a numeric offset should parse")
+    }
+
+    func testParseBuckets_limitsArrayAlone_suppliesSessionAndWeekly() throws {
+        let result = try buckets("""
+        {"limits": [
+          {"kind": "weekly_all", "percent": 14.5},
+          {"kind": "session", "percent": 43, "resets_at": "2026-12-03T02:30:00Z"}
+        ]}
+        """)
+        XCTAssertEqual(result.map(\.name), ["five_hour", "seven_day"])
+        XCTAssertEqual(result.map(\.utilization), [43, 14.5])
+        XCTAssertNotNil(result[0].resetsAt)
+        XCTAssertNil(result[1].resetsAt)
+    }
+
+    func testParseBuckets_keyedBucket_winsOverTheSameLimit() throws {
+        let result = try buckets("""
+        {
+          "five_hour": {"utilization": 43},
+          "seven_day_opus": {"utilization": 60},
+          "limits": [
+            {"kind": "session", "percent": 99},
+            {"kind": "weekly_scoped", "percent": 99, "scope": {"model": {"display_name": "Opus"}}}
+          ]
+        }
+        """)
+        XCTAssertEqual(result.map(\.name), ["five_hour", "seven_day_opus"])
+        XCTAssertEqual(result.map(\.utilization), [43, 60])
+    }
+
+    func testParseBuckets_modelNameWithSpaces_makesOneName() throws {
+        let result = try buckets("""
+        {"limits": [{"kind": "weekly_scoped", "percent": 5, "scope": {"model": {"display_name": "Opus 5"}}}]}
+        """)
+        XCTAssertEqual(result.map(\.name), ["seven_day_opus_5"])
+        XCTAssertEqual(result[0].displayName, "Weekly · Opus 5")
+    }
+
+    func testParseBuckets_limitsThatCannotBeNamed_areSkipped() throws {
+        let result = try buckets("""
+        {
+          "five_hour": {"utilization": 1},
+          "limits": [
+            {"kind": "weekly_scoped", "percent": 50, "scope": null},
+            {"kind": "weekly_scoped", "percent": 50, "scope": {"model": {"display_name": ""}}},
+            {"kind": "weekly_scoped", "percent": 50, "scope": {"surface": "cowork"}},
+            {"kind": "something_new", "percent": 50},
+            {"kind": "weekly_all"},
+            "not an object"
+          ]
+        }
+        """)
+        XCTAssertEqual(result.map(\.name), ["five_hour"])
+    }
+
+    func testParseBuckets_objectWithAPercentButNoUtilization_isNotABucket() throws {
+        // "spend" carries a percent of its own; it is not one of the usage limits.
+        let result = try buckets(responseWithLimits)
+        XCTAssertFalse(result.contains { $0.name == "spend" || $0.name == "seven_day_breakdown" })
+    }
+
     // MARK: - Field variants
 
     func testParseBuckets_alternativeUtilizationFields() throws {

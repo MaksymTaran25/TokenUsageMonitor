@@ -52,6 +52,7 @@
 ## Features
 
 - **Menu bar app** - live percentage display of your current rate limit usage
+- **Every limit Claude reports** - current session, weekly, and the weekly limit for a single model (for example "Weekly · Fable") when your plan has one
 - **Three widget sizes** - small, medium, and large desktop widgets via WidgetKit
 - **Weekly widget** - dedicated small widget for seven-day usage tracking
 - **Token breakdown** - per-model stats parsed from local Claude logs; works without signing in

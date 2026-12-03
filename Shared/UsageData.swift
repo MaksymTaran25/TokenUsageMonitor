@@ -39,20 +39,32 @@ func sharedSnapshotURL() -> URL? {
 // MARK: - Quota bucket (from OAuth API)
 
 struct QuotaBucket: Codable, Identifiable {
+    /// Name prefix of a weekly limit that covers one model only: "seven_day_fable".
+    static let scopedWeeklyPrefix = "seven_day_"
+
     var id: String { name }
-    var name: String          // "session", "weekly", etc.
+    var name: String          // "five_hour", "seven_day", "seven_day_fable", ...
     var utilization: Double   // 0-100
     var resetsAt: Date?
 
+    /// True for a weekly limit on a single model, as opposed to the one on all models.
+    var isScopedWeekly: Bool { name.hasPrefix(Self.scopedWeeklyPrefix) }
+
     var displayName: String {
         switch name {
-        case "five_hour":          return "Current session"
-        case "seven_day":          return "Weekly limits"
-        case "extra_usage":        return "Extra usage"
+        case "five_hour":   return "Current session"
+        case "seven_day":   return "Weekly limits"
+        case "extra_usage": return "Extra usage"
         default:
-            return name.replacingOccurrences(of: "_", with: " ")
-                .prefix(1).uppercased() + name.replacingOccurrences(of: "_", with: " ").dropFirst()
+            guard isScopedWeekly else { return Self.sentenceCase(name) }
+            return "Weekly · " + Self.sentenceCase(String(name.dropFirst(Self.scopedWeeklyPrefix.count)))
         }
+    }
+
+    /// "custom_limit" becomes "Custom limit".
+    private static func sentenceCase(_ name: String) -> String {
+        let spaced = name.replacingOccurrences(of: "_", with: " ")
+        return spaced.prefix(1).uppercased() + spaced.dropFirst()
     }
 
     var status: UsageStatus {
@@ -133,15 +145,19 @@ struct UsageSnapshot: Codable {
 
 // MARK: - Bucket ordering
 
-/// Canonical display order for quota buckets: shortest window first.
-let bucketSortOrder = ["five_hour", "seven_day", "extra_usage"]
-
+/// Canonical display order for quota buckets: shortest window first, the weekly limits
+/// together, anything unknown last. Buckets of equal rank go by name, so the order
+/// stays the same from one refresh to the next.
 func sortedBuckets(_ buckets: [QuotaBucket]) -> [QuotaBucket] {
-    buckets.sorted {
-        let li = bucketSortOrder.firstIndex(of: $0.name) ?? 99
-        let ri = bucketSortOrder.firstIndex(of: $1.name) ?? 99
-        return li < ri
+    func rank(_ bucket: QuotaBucket) -> Int {
+        switch bucket.name {
+        case "five_hour":   return 0
+        case "seven_day":   return 1
+        case "extra_usage": return 3
+        default:            return bucket.isScopedWeekly ? 2 : 4
+        }
     }
+    return buckets.sorted { (rank($0), $0.name) < (rank($1), $1.name) }
 }
 
 // MARK: - Helpers

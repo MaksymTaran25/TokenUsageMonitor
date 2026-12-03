@@ -70,12 +70,31 @@ final class UsageDataTests: XCTestCase {
         XCTAssertEqual(sorted.map(\.name), ["five_hour", "seven_day", "extra_usage", "mystery"])
     }
 
+    func testSortedBuckets_weeklyLimitsStayTogether_tiesGoByName() {
+        let sorted = sortedBuckets([
+            makeBucket("zebra"), makeBucket("extra_usage"), makeBucket("seven_day_sonnet"),
+            makeBucket("seven_day"), makeBucket("alpha"), makeBucket("seven_day_fable"), makeBucket("five_hour"),
+        ])
+        XCTAssertEqual(sorted.map(\.name), [
+            "five_hour", "seven_day", "seven_day_fable", "seven_day_sonnet", "extra_usage", "alpha", "zebra",
+        ])
+    }
+
     // MARK: - QuotaBucket.displayName
 
     func testBucketDisplayName_knownKeys() {
         XCTAssertEqual(makeBucket("five_hour").displayName,   "Current session")
         XCTAssertEqual(makeBucket("seven_day").displayName,   "Weekly limits")
         XCTAssertEqual(makeBucket("extra_usage").displayName, "Extra usage")
+    }
+
+    func testBucketDisplayName_weeklyLimitForOneModel() {
+        XCTAssertEqual(makeBucket("seven_day_fable").displayName,  "Weekly · Fable")
+        XCTAssertEqual(makeBucket("seven_day_opus").displayName,   "Weekly · Opus")
+        XCTAssertEqual(makeBucket("seven_day_opus_5").displayName, "Weekly · Opus 5")
+        XCTAssertTrue(makeBucket("seven_day_fable").isScopedWeekly)
+        XCTAssertFalse(makeBucket("seven_day").isScopedWeekly)
+        XCTAssertFalse(makeBucket("five_hour").isScopedWeekly)
     }
 
     func testBucketDisplayName_unknownKey_isHumanized() {
