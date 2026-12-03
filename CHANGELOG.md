@@ -18,6 +18,14 @@ All notable changes to Token Usage Monitor are documented here.
 - CI reported success even when tests failed; the workflow now fails on a failing test or build
 
 ### Changed
+- Refined design of the popover. The weekly limits share one card with a row each ("All models", "Fable") instead of a card each; the range switch (24h, 7d, 30d) sits in the token card it changes; that card leads with the total and shows each model's share as a bar, and input, output and cache counts by name, so the parts visibly add up. The popover is shorter and shows more
+- Percentages are in the text color and the bar carries the color; from 60% a limit also gets a warning icon and from 85% a critical one, so its state does not depend on color alone. Cards are readable in the light appearance too
+- Reset times over a day read "Resets in 1d 23h" instead of "Resets in 47h 34m"; hovering one shows the day and time
+- Model colors were chosen so that any two stay apart for red-green color-blind readers and stand out from the background, in both appearances (system purple and indigo, used before for Opus and Fable, were nearly the same)
+- Widgets follow the same design, and fit their lists to the size the system gives them instead of running off the edge: models that do not fit are added up in an "others" row
+- "Monthly summary" is called "Last 30 days"
+- Agent Watchers: the panel's header shares the row of its close button instead of sitting under an empty title bar, and closing the panel with that button switches Watchers off
+- Settings: selections are a neutral tint instead of the system accent color, on/off settings are switches, the whole of a footer button responds to a click, not only its icon and label, and the selected color of a custom theme is marked in the light appearance too
 - Log parsing reads the transcripts once per refresh instead of twice, memory-maps them, and only decodes lines that carry usage. On a 1.9 GB log directory a refresh went from 26 s and 2.7 GB of memory to about 4 s and 0.5 GB
 - Switching between 24 hours, 7 days and 30 days is instant: all three are computed in the same pass, so a switch no longer re-reads the logs or calls the API
 - Quota sections are named "Current session" and "Weekly limits", matching Claude's own labels
@@ -28,7 +36,7 @@ All notable changes to Token Usage Monitor are documented here.
 - App version is defined once in `project.yml`
 
 ### Added
-- Unit tests for the parser, usage-response decoding, credentials decoding, session detection, the updater's install step and formatting (95 tests)
+- Unit tests for the parser, usage-response decoding, credentials decoding, session detection, the updater's install step, formatting and layout helpers (120 tests)
 - Widgets say "Open the app to sync" when they have no data, and the large widget flags data older than 15 minutes
 
 ---

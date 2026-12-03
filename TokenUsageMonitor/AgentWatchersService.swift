@@ -36,6 +36,7 @@ final class AgentWatchersService: ObservableObject {
 
     private var timer: Timer?
     private var panel: NSPanel?
+    private var closeObserver: NSObjectProtocol?
 
     // MARK: - Lifecycle
 
@@ -178,13 +179,33 @@ final class AgentWatchersService: ObservableObject {
         p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         p.titlebarAppearsTransparent = true
         p.titleVisibility = .hidden   // the view draws its own header; the title is kept for Mission Control
+        // A panel cannot be minimised or zoomed. Without those two the close button shares
+        // its row with the header the view draws, instead of sitting in a strip of its own.
+        p.standardWindowButton(.miniaturizeButton)?.isHidden = true
+        p.standardWindowButton(.zoomButton)?.isHidden = true
         p.isMovableByWindowBackground = true
-        p.contentView = NSHostingView(rootView: AgentWatchersView())
+        // The view is laid out from the panel's top edge, so its header takes the row of the
+        // close button, and the controller keeps the panel exactly as large as the view.
+        let titleBarHeight = max(28, p.frame.height - p.contentLayoutRect.height)
+        let content = NSHostingController(rootView: AgentWatchersView(headerHeight: titleBarHeight))
+        content.sizingOptions = [.preferredContentSize]
+        content.safeAreaRegions = []
+        p.contentViewController = content
 
+        // Closing the panel with its own button switches Watchers off, like the button in
+        // the popover does; otherwise that button would still read as on.
+        closeObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.willCloseNotification, object: p, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in self?.panelDidClose() }
+        }
+
+        // Bottom right, out of the way. The panel is pinned by its top edge, which is where
+        // it stays as sessions come and go, so it is placed with room below for a full list.
         if let screen = NSScreen.main {
-            p.setFrameOrigin(NSPoint(
+            p.setFrameTopLeftPoint(NSPoint(
                 x: screen.visibleFrame.maxX - 280,
-                y: screen.visibleFrame.minY + 20
+                y: screen.visibleFrame.minY + 20 + AgentWatchersView.maxHeight(headerHeight: titleBarHeight)
             ))
         }
         p.orderFront(nil)
@@ -192,7 +213,21 @@ final class AgentWatchersService: ObservableObject {
     }
 
     private func hideOverlay() {
-        panel?.close()
-        panel = nil
+        forgetPanel()?.close()
+    }
+
+    /// The panel was closed with its own close button.
+    private func panelDidClose() {
+        guard forgetPanel() != nil else { return }   // closed by hideOverlay: nothing left to do
+        isVisible = false
+    }
+
+    /// Lets go of the panel and of the observer on it, and returns the panel if there was one.
+    @discardableResult
+    private func forgetPanel() -> NSPanel? {
+        if let closeObserver { NotificationCenter.default.removeObserver(closeObserver) }
+        closeObserver = nil
+        defer { panel = nil }
+        return panel
     }
 }

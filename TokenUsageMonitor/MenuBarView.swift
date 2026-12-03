@@ -35,20 +35,28 @@ struct MenuBarView: View {
                 } else if dm.isRateLimited {
                     rateLimitedBanner
                 }
-                // Render sections in user-configured order
-                ForEach(Array(settings.visibleSections.enumerated()), id: \.element) { index, sectionID in
-                    sectionView(for: sectionID)
-                        .padding(.top, index > 0 ? 8 : 0)
+                // Sections in the order the user gave them. One with nothing to show takes no room.
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(settings.visibleSections, id: \.self) { sectionID in
+                        sectionView(for: sectionID)
+                    }
+                    // The range also decides what the widgets show, so it stays within
+                    // reach when the card that normally holds it is hidden.
+                    if !settings.isVisible("token_breakdown") {
+                        HStack {
+                            Text("Token range")
+                                .cardTitleStyle()
+                            Spacer()
+                            rangePicker
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.top, 2)
+                    }
                 }
             }
 
-            // The window picker belongs to the data, so it is hidden with it.
-            if !showSettings && !isFirstLoad {
-                windowPicker
-                    .padding(.top, 12)
-            }
             footer
-                .padding(.top, 10)
+                .padding(.top, 12)
         }
         .padding(16)
         .frame(width: 320)
@@ -68,12 +76,8 @@ struct MenuBarView: View {
                 Text("Token Usage Monitor")
                     .font(.system(size: 13, weight: .semibold))
                 if dm.snapshot.lastUpdated > .distantPast {
-                    Text(dm.snapshot.lastUpdated, style: .relative)
-                        .font(.system(size: 10))
-                        .foregroundStyle(.secondary)
-                    + Text(" ago")
-                        .font(.system(size: 10))
-                        .foregroundStyle(.secondary)
+                    (Text("Updated ") + Text(dm.snapshot.lastUpdated, style: .relative) + Text(" ago"))
+                        .detailStyle()
                 }
             }
             Spacer()
@@ -95,148 +99,121 @@ struct MenuBarView: View {
                 monthlyCard
             }
         case "token_breakdown":
-            if !dm.snapshot.byModel.isEmpty {
-                tokenSection
-            } else if !dm.isLoading {
-                emptyTokenState
+            // While the first numbers of a window are still being read there is nothing to say yet.
+            if !dm.snapshot.byModel.isEmpty || !dm.isLoading {
+                tokenCard
             }
         default:
-            // A quota bar. The weekly section also shows the weekly limits for single models.
-            ForEach(dm.snapshot.buckets.filter { $0.name == id || (id == "seven_day" && $0.isScopedWeekly) }) { bucket in
-                QuotaBarView(bucket: bucket)
+            // A limit. The weekly section also holds the weekly limits on single models,
+            // and shows them as rows of one card.
+            let buckets = dm.snapshot.buckets.filter { $0.name == id || (id == "seven_day" && $0.isScopedWeekly) }
+            if buckets.count > 1 {
+                LimitGroupCard(title: SettingsManager.sectionLabels[id] ?? id, buckets: buckets)
+            } else if let bucket = buckets.first {
+                LimitCard(bucket: bucket)
             }
         }
     }
 
-    // MARK: - Monthly summary card
+    // MARK: - Last 30 days
 
     private var monthlyCard: some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Monthly summary")
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(.secondary)
-                HStack(spacing: 12) {
-                    HStack(spacing: 4) {
-                        Image(systemName: "text.word.spacing")
-                            .font(.system(size: 9))
-                            .foregroundStyle(.purple)
-                        Text(formatTokens(dm.snapshot.monthlyTokens))
-                            .font(.system(size: 13, weight: .bold, design: .rounded))
-                    }
-                    Text("\(dm.snapshot.monthlyMessages) messages")
-                        .font(.system(size: 10))
-                        .foregroundStyle(.secondary)
-                }
-            }
+        HStack(alignment: .firstTextBaseline, spacing: 4) {
+            Text("Last 30 days")
+                .cardTitleStyle()
             Spacer()
-            Text("30d")
-                .font(.system(size: 10, weight: .medium))
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 3)
-                .background(
-                    Capsule().fill(Color.secondary.opacity(0.1))
-                )
+            Text(formatTokens(dm.snapshot.monthlyTokens))
+                .font(.system(size: 13, weight: .bold, design: .rounded))
+            Text("tokens  \u{00B7}  \(formatMessages(dm.snapshot.monthlyMessages))")
+                .detailStyle()
         }
-        .padding(10)
-        .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(.ultraThinMaterial)
-        )
+        .card()
+        .accessibilityElement(children: .combine)
     }
 
-    // MARK: - Token counts
+    // MARK: - Token breakdown
 
-    private var tokenSection: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            // Section label
-            Text("Token breakdown \u{00B7} \(windowLabel)")
-                .font(.system(size: 10, weight: .medium))
-                .foregroundStyle(.secondary)
-                .padding(.bottom, 8)
-
-            VStack(spacing: 6) {
-                ForEach(dm.snapshot.byModel) { model in
-                    modelRow(model)
-                }
-            }
-
-            // Input / Output summary
-            HStack(spacing: 16) {
-                tokenPill(icon: "arrow.up", value: formatTokens(dm.snapshot.inputTokens), color: .cyan)
-                tokenPill(icon: "arrow.down", value: formatTokens(dm.snapshot.outputTokens), color: .mint)
+    private var tokenCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("Token breakdown")
+                    .cardTitleStyle()
                 Spacer()
-                Text("\(dm.snapshot.messageCount) msgs")
-                    .font(.system(size: 10))
-                    .foregroundStyle(.secondary)
+                rangePicker
             }
-            .padding(.top, 8)
+
+            if dm.snapshot.byModel.isEmpty {
+                Text("No usage in the last \(windowPhrase(dm.windowHours))")
+                    .detailStyle()
+                    .padding(.vertical, 2)
+            } else {
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    Text(dm.snapshot.formattedTotal)
+                        .font(.system(size: 20, weight: .bold, design: .rounded))
+                    Text("tokens")
+                        .detailStyle()
+                    Spacer()
+                    Text(formatMessages(dm.snapshot.messageCount))
+                        .detailStyle()
+                }
+
+                // With a single model the bar would be one full block and say nothing.
+                if dm.snapshot.byModel.count > 1 {
+                    ModelShareBar(models: dm.snapshot.byModel)
+                }
+
+                VStack(spacing: 6) {
+                    ForEach(dm.snapshot.byModel) { model in
+                        modelRow(model)
+                    }
+                }
+
+                HStack(spacing: 14) {
+                    tokenStat("Input", dm.snapshot.inputTokens)
+                    tokenStat("Output", dm.snapshot.outputTokens)
+                    tokenStat("Cache", dm.snapshot.cacheTokens)
+                        .help("Tokens written to and read from the prompt cache")
+                    Spacer(minLength: 0)
+                }
+                .padding(.top, 2)
+            }
         }
-        .padding(10)
-        .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(.ultraThinMaterial)
-        )
+        .card()
     }
 
     private func modelRow(_ model: ModelSnapshot) -> some View {
-        HStack {
-            Circle()
-                .fill(modelSwatchColor(model.shortName))
-                .frame(width: 6, height: 6)
+        HStack(spacing: 7) {
+            ModelDot(name: model.shortName)
             Text(model.shortName)
                 .font(.system(size: 11, weight: .medium))
+                .lineLimit(1)
             Spacer()
             Text(model.formattedTotal)
-                .font(.system(size: 11, design: .monospaced))
-                .foregroundStyle(.secondary)
+                .font(.system(size: 11))
+                .monospacedDigit()
         }
+        .accessibilityElement(children: .combine)
     }
 
-    private func tokenPill(icon: String, value: String, color: Color) -> some View {
-        HStack(spacing: 3) {
-            Image(systemName: icon)
-                .font(.system(size: 9))
-                .foregroundStyle(color)
-            Text(value)
-                .font(.system(size: 10, design: .monospaced))
+    private func tokenStat(_ label: String, _ value: Int) -> some View {
+        HStack(spacing: 4) {
+            Text(label)
                 .foregroundStyle(.secondary)
+            Text(formatTokens(value))
+                .monospacedDigit()
         }
+        .font(.system(size: 10))
+        .accessibilityElement(children: .combine)
     }
 
-    // MARK: - Empty token state
-
-    private var emptyTokenState: some View {
-        HStack(spacing: 6) {
-            Image(systemName: "text.page.slash")
-                .font(.system(size: 10))
-                .foregroundStyle(.secondary)
-            Text("No usage data in this window")
-                .font(.system(size: 10))
-                .foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(10)
-        .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(.ultraThinMaterial)
-        )
-    }
-
-    // MARK: - Window picker
-
-    private var windowPicker: some View {
-        HStack(spacing: 6) {
-            WindowTab(label: "24 h", isActive: dm.windowHours == 24) {
-                dm.setWindow(24)
-            }
-            WindowTab(label: "7 days", isActive: dm.windowHours == 168) {
-                dm.setWindow(168)
-            }
-            WindowTab(label: "30 days", isActive: dm.windowHours == 720) {
-                dm.setWindow(720)
-            }
+    /// Chooses the window the token counts cover. It sits in the card it changes.
+    private var rangePicker: some View {
+        SegmentedPicker(
+            options: [24, 168, 720].map { (label: windowLabel($0), value: $0) },
+            selection: dm.windowHours,
+            segmentWidth: 34
+        ) { hours in
+            dm.setWindow(hours)
         }
     }
 
@@ -245,18 +222,15 @@ struct MenuBarView: View {
     private var settingsPanel: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Visible sections")
-                .font(.system(size: 10, weight: .medium))
-                .foregroundStyle(.secondary)
+                .cardTitleStyle()
 
             ReorderableList(settings: settings)
 
             let hiddenSections = SettingsManager.allSectionIDs.filter { !settings.isVisible($0) }
             if !hiddenSections.isEmpty {
-                Divider().padding(.vertical, 4)
-
                 Text("Hidden")
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(.secondary)
+                    .cardTitleStyle()
+                    .padding(.top, 4)
 
                 VStack(spacing: 3) {
                     ForEach(hiddenSections, id: \.self) { sectionID in
@@ -273,35 +247,24 @@ struct MenuBarView: View {
             Divider().padding(.vertical, 4)
 
             Text("Refresh interval")
-                .font(.system(size: 10, weight: .medium))
-                .foregroundStyle(.secondary)
+                .cardTitleStyle()
 
-            HStack(spacing: 4) {
-                ForEach(SettingsManager.refreshOptions, id: \.seconds) { option in
-                    RefreshOptionButton(
-                        label: option.label,
-                        isActive: settings.refreshInterval == option.seconds
-                    ) {
-                        settings.refreshInterval = option.seconds
-                    }
-                }
+            SegmentedPicker(
+                options: SettingsManager.refreshOptions.map { (label: $0.label, value: $0.seconds) },
+                selection: settings.refreshInterval
+            ) { seconds in
+                settings.refreshInterval = seconds
             }
 
-            Divider().padding(.vertical, 4)
-
             Text("Theme")
-                .font(.system(size: 10, weight: .medium))
-                .foregroundStyle(.secondary)
+                .cardTitleStyle()
+                .padding(.top, 4)
 
-            HStack(spacing: 4) {
-                ForEach(ThemeManager.Preset.allCases, id: \.self) { p in
-                    RefreshOptionButton(
-                        label: p.rawValue,
-                        isActive: theme.preset == p
-                    ) {
-                        theme.preset = p
-                    }
-                }
+            SegmentedPicker(
+                options: ThemeManager.Preset.allCases.map { (label: $0.rawValue, value: $0) },
+                selection: theme.preset
+            ) { preset in
+                theme.preset = preset
             }
 
             if theme.preset == .custom {
@@ -315,35 +278,29 @@ struct MenuBarView: View {
 
             Divider().padding(.vertical, 4)
 
-            HStack {
-                Text("Notifications")
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(.secondary)
-                Spacer()
-                Toggle("", isOn: $settings.notificationsEnabled)
-                    .labelsHidden()
-                    .controlSize(.mini)
-                    .onChange(of: settings.notificationsEnabled) { _, enabled in
-                        if enabled { NotificationService.shared.requestPermission() }
-                    }
-            }
+            settingsToggle("Notifications", isOn: $settings.notificationsEnabled)
+                .onChange(of: settings.notificationsEnabled) { _, enabled in
+                    if enabled { NotificationService.shared.requestPermission() }
+                }
 
             if settings.notificationsEnabled {
-                ThresholdSlider(label: "Warn at",     value: $settings.warningThreshold,  color: .orange)
-                ThresholdSlider(label: "Critical at", value: $settings.criticalThreshold, color: .red)
+                ThresholdSlider(label: "Warn at",     value: $settings.warningThreshold,  color: theme.color(for: .warning))
+                ThresholdSlider(label: "Critical at", value: $settings.criticalThreshold, color: theme.color(for: .critical))
             }
 
-            Divider().padding(.vertical, 4)
+            settingsToggle("Launch at login", isOn: $settings.launchAtLogin)
+        }
+    }
 
-            HStack {
-                Text("Launch at login")
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(.secondary)
-                Spacer()
-                Toggle("", isOn: $settings.launchAtLogin)
-                    .labelsHidden()
-                    .controlSize(.mini)
-            }
+    private func settingsToggle(_ label: String, isOn: Binding<Bool>) -> some View {
+        HStack {
+            Text(label)
+                .font(.system(size: 11))
+            Spacer()
+            Toggle(label, isOn: isOn)
+                .labelsHidden()
+                .toggleStyle(.switch)
+                .controlSize(.mini)
         }
     }
 
@@ -352,14 +309,12 @@ struct MenuBarView: View {
     private var footer: some View {
         VStack(spacing: 0) {
             Divider()
-                .padding(.bottom, 10)
+                .padding(.bottom, 8)
 
-            HStack(spacing: 0) {
+            HStack(spacing: 4) {
                 FooterButton(icon: "arrow.clockwise", label: "Refresh") {
                     Task { await dm.refresh() }
                 }
-
-                Divider().frame(height: 30)
 
                 FooterButton(
                     icon: "binoculars.fill",
@@ -369,8 +324,6 @@ struct MenuBarView: View {
                     watchers.isVisible.toggle()
                 }
 
-                Divider().frame(height: 30)
-
                 FooterButton(
                     icon: showSettings ? "xmark" : "gearshape",
                     label: showSettings ? "Close" : "Settings"
@@ -379,8 +332,6 @@ struct MenuBarView: View {
                         showSettings.toggle()
                     }
                 }
-
-                Divider().frame(height: 30)
 
                 FooterButton(icon: "power", label: "Quit") {
                     NSApplication.shared.terminate(nil)
@@ -395,7 +346,7 @@ struct MenuBarView: View {
         HStack(spacing: 8) {
             Image(systemName: "arrow.down.circle.fill")
                 .font(.system(size: 12))
-                .foregroundStyle(.cyan)
+                .foregroundStyle(theme.color(for: .normal))
             VStack(alignment: .leading, spacing: 1) {
                 Text("Update available - v\(update.version)")
                     .font(.system(size: 11, weight: .medium))
@@ -413,10 +364,10 @@ struct MenuBarView: View {
         .padding(10)
         .background(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(Color.cyan.opacity(0.08))
+                .fill(theme.color(for: .normal).opacity(0.08))
                 .overlay(
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .stroke(Color.cyan.opacity(0.2), lineWidth: 1)
+                        .stroke(theme.color(for: .normal).opacity(0.2), lineWidth: 1)
                 )
         )
         .contentShape(Rectangle())
@@ -476,109 +427,6 @@ struct MenuBarView: View {
                 .fill(Color.orange.opacity(0.08))
         )
     }
-
-    // MARK: - Helpers
-
-    private var windowLabel: String {
-        switch dm.windowHours {
-        case 24: return "24h"; case 168: return "7d"; default: return "30d"
-        }
-    }
-}
-
-// MARK: - Quota bar view (replaces ring gauges)
-
-struct QuotaBarView: View {
-    let bucket: QuotaBucket
-    @ObservedObject private var theme = ThemeManager.shared
-
-    private var gradient: LinearGradient {
-        let colors: [Color]
-        switch bucket.status {
-        case .normal:   colors = theme.normalGradient
-        case .warning:  colors = theme.warningGradient
-        case .critical: colors = theme.criticalGradient
-        }
-        return LinearGradient(colors: colors, startPoint: .leading, endPoint: .trailing)
-    }
-
-    private var glowColor: Color {
-        switch bucket.status {
-        case .normal:   return theme.normalGlow
-        case .warning:  return theme.warningGlow
-        case .critical: return theme.criticalGlow
-        }
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(bucket.displayName)
-                    .font(.system(size: 11, weight: .medium))
-                Spacer()
-                Text(String(format: "%.0f%%", bucket.utilization))
-                    .font(.system(size: 20, weight: .bold, design: .rounded))
-                    .foregroundStyle(glowColor)
-            }
-
-            // Progress bar
-            GeometryReader { geo in
-                ZStack(alignment: .leading) {
-                    RoundedRectangle(cornerRadius: 4, style: .continuous)
-                        .fill(Color.secondary.opacity(0.1))
-
-                    RoundedRectangle(cornerRadius: 4, style: .continuous)
-                        .fill(gradient)
-                        .frame(width: geo.size.width * min(bucket.utilization / 100, 1))
-                        .shadow(color: glowColor.opacity(0.4), radius: 6, x: 0, y: 0)
-                        .animation(.easeInOut(duration: 0.6), value: bucket.utilization)
-                }
-            }
-            .frame(height: 6)
-
-            if !bucket.resetLabel.isEmpty {
-                Text(bucket.resetLabel)
-                    .font(.system(size: 10))
-                    .foregroundStyle(.secondary)
-            }
-        }
-        .padding(10)
-        .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(.ultraThinMaterial)
-        )
-    }
-}
-
-// MARK: - Hoverable window tab
-
-struct WindowTab: View {
-    let label: String
-    let isActive: Bool
-    let action: () -> Void
-
-    @State private var isHovered = false
-
-    var body: some View {
-        Button(action: action) {
-            Text(label)
-                .font(.system(size: 11, weight: isActive ? .semibold : .regular))
-                .foregroundStyle(isActive ? .white : .primary.opacity(0.7))
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
-                .frame(maxWidth: .infinity)
-                .background(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(isActive
-                              ? Color.accentColor.opacity(0.8)
-                              : isHovered
-                              ? Color.primary.opacity(0.08)
-                              : Color.clear)
-                )
-        }
-        .buttonStyle(.plain)
-        .onHover { isHovered = $0 }
-    }
 }
 
 // MARK: - Hoverable footer button
@@ -609,13 +457,15 @@ struct FooterButton: View {
                 Text(label)
                     .font(.system(size: 10))
             }
-            .foregroundStyle(Color.primary.opacity(isHovered ? 1.0 : 0.55))
+            .foregroundStyle(Color.primary.opacity(isHovered ? 1.0 : 0.6))
             .frame(maxWidth: .infinity)
             .padding(.vertical, 6)
             .background(
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .fill(isHovered ? Color.primary.opacity(0.08) : Color.clear)
             )
+            // Without this only the icon and the text take a click, not the space between them.
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .onHover { isHovered = $0 }
@@ -636,9 +486,10 @@ struct ThresholdSlider: View {
                 .foregroundStyle(.secondary)
                 .frame(width: 60, alignment: .leading)
             Slider(value: $value, in: 50...99, step: 5)
-                .accentColor(color)
+                .tint(color)
             Text("\(Int(value))%")
-                .font(.system(size: 10, design: .monospaced))
+                .font(.system(size: 10))
+                .monospacedDigit()
                 .foregroundStyle(.secondary)
                 .frame(width: 32, alignment: .trailing)
         }
@@ -664,7 +515,10 @@ struct AppIcon: View {
 
 struct ReorderableList: View {
     @ObservedObject var settings: SettingsManager
+    @ObservedObject private var theme = ThemeManager.shared
     @State private var selectedID: String?
+
+    private var accent: Color { theme.color(for: .normal) }
 
     var body: some View {
         VStack(spacing: 3) {
@@ -674,12 +528,12 @@ struct ReorderableList: View {
                     // Position indicator
                     Image(systemName: isSelected ? "arrow.up.arrow.down" : "line.3.horizontal")
                         .font(.system(size: isSelected ? 9 : 10, weight: .medium))
-                        .foregroundColor(isSelected ? .cyan : Color.primary.opacity(0.3))
+                        .foregroundStyle(isSelected ? accent : Color.primary.opacity(0.3))
                         .frame(width: 14)
 
                     Text(SettingsManager.sectionLabels[sectionID] ?? sectionID)
                         .font(.system(size: 11, weight: isSelected ? .semibold : .regular))
-                        .foregroundStyle(isSelected ? .cyan : .primary)
+                        .foregroundStyle(isSelected ? accent : Color.primary)
 
                     Spacer()
 
@@ -689,7 +543,7 @@ struct ReorderableList: View {
                     } label: {
                         Image(systemName: "eye.fill")
                             .font(.system(size: 10))
-                            .foregroundStyle(.cyan.opacity(0.8))
+                            .foregroundStyle(accent.opacity(0.9))
                     }
                     .buttonStyle(.plain)
                 }
@@ -697,11 +551,11 @@ struct ReorderableList: View {
                 .padding(.vertical, 7)
                 .background(
                     RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(isSelected ? Color.cyan.opacity(0.08) : Color.primary.opacity(0.04))
+                        .fill(isSelected ? accent.opacity(0.1) : Color.primary.opacity(0.045))
                 )
                 .overlay(
                     RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .stroke(isSelected ? Color.cyan.opacity(0.3) : Color.clear, lineWidth: 1)
+                        .stroke(isSelected ? accent.opacity(0.35) : Color.clear, lineWidth: 1)
                 )
                 .contentShape(Rectangle())
                 .onTapGesture {
@@ -736,39 +590,6 @@ struct ReorderableList: View {
     }
 }
 
-// MARK: - Hidden section row
-
-// MARK: - Refresh interval button
-
-struct RefreshOptionButton: View {
-    let label: String
-    let isActive: Bool
-    let action: () -> Void
-
-    @State private var isHovered = false
-
-    var body: some View {
-        Button(action: action) {
-            Text(label)
-                .font(.system(size: 10, weight: isActive ? .semibold : .regular))
-                .foregroundStyle(isActive ? .white : .primary.opacity(0.7))
-                .padding(.horizontal, 8)
-                .padding(.vertical, 5)
-                .frame(maxWidth: .infinity)
-                .background(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .fill(isActive
-                              ? Color.accentColor.opacity(0.8)
-                              : isHovered
-                              ? Color.primary.opacity(0.08)
-                              : Color.primary.opacity(0.04))
-                )
-        }
-        .buttonStyle(.plain)
-        .onHover { isHovered = $0 }
-    }
-}
-
 // MARK: - Theme color swatch row
 
 struct ColorSwatchRow: View {
@@ -792,7 +613,8 @@ struct ColorSwatchRow: View {
                         .fill(color)
                         .frame(width: 16, height: 16)
                         .overlay(
-                            Circle().stroke(Color.white.opacity(0.9), lineWidth: isSameColor(color, selected) ? 2 : 0)
+                            // The text color, so the ring shows on a light background as well as a dark one.
+                            Circle().stroke(Color.primary, lineWidth: isSameColor(color, selected) ? 2 : 0)
                         )
                         .onTapGesture { selected = color }
                 }
@@ -808,6 +630,8 @@ struct ColorSwatchRow: View {
                abs(a.blueComponent  - b.blueComponent)  < 0.01
     }
 }
+
+// MARK: - Hidden section row
 
 struct HiddenRow: View {
     let label: String

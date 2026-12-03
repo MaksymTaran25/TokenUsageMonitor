@@ -100,6 +100,26 @@ final class ThemeManager: ObservableObject {
         }
     }
 
+    // MARK: - Colors by status
+
+    /// The two ends of a meter's fill at this status.
+    func gradient(for status: UsageStatus) -> [Color] {
+        switch status {
+        case .normal:   return normalGradient
+        case .warning:  return warningGradient
+        case .critical: return criticalGradient
+        }
+    }
+
+    /// The single color that stands for this status: a meter's track and glow, a status icon.
+    func color(for status: UsageStatus) -> Color {
+        switch status {
+        case .normal:   return normalGlow
+        case .warning:  return warningGlow
+        case .critical: return criticalGlow
+        }
+    }
+
     // MARK: - Persistence
 
     private static func load(key: String) -> Color? {

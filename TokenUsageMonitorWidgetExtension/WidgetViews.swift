@@ -13,10 +13,9 @@ struct ClaudeWidgetEntryView: View {
 
     var body: some View {
         switch family {
-        case .systemSmall:  SmallWidgetView(snapshot: entry.snapshot)
         case .systemMedium: MediumWidgetView(snapshot: entry.snapshot)
         case .systemLarge:  LargeWidgetView(snapshot: entry.snapshot)
-        default:            SmallWidgetView(snapshot: entry.snapshot)
+        default:            SmallLimitWidgetView(snapshot: entry.snapshot, bucket: entry.snapshot.primaryBucket)
         }
     }
 }
@@ -25,62 +24,58 @@ struct WeeklyWidgetEntryView: View {
     var entry: UsageEntry
 
     var body: some View {
-        SmallWeeklyWidgetView(snapshot: entry.snapshot)
+        SmallLimitWidgetView(snapshot: entry.snapshot, bucket: entry.snapshot.weeklyBucket)
     }
 }
 
-// MARK: - Small widget - hero percentage + bar for primary bucket
-
-struct SmallWidgetView: View {
-    var snapshot: UsageSnapshot
-
-    private var bucket: QuotaBucket? { snapshot.primaryBucket }
-
-    private var accentColor: Color {
-        guard let bucket else { return .cyan }
-        return statusColor(bucket.status)
+extension UsageSnapshot {
+    /// The weekly limit on all models.
+    var weeklyBucket: QuotaBucket? {
+        buckets.first { $0.name == "seven_day" || $0.name == "weekly" }
     }
+}
+
+// MARK: - Small widget - one limit
+
+/// One limit, large: its name, the percentage used, the bar, and when it resets.
+struct SmallLimitWidgetView: View {
+    var snapshot: UsageSnapshot
+    var bucket: QuotaBucket?
 
     var body: some View {
-        VStack(spacing: 0) {
-            Text("Current usage")
-                .font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .center)
-            Spacer()
+        if let bucket {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 4) {
+                    Text(bucket.displayName)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                    WidgetStatusGlyph(status: bucket.status)
+                }
 
-            if let bucket {
-                Text(String(format: "%.0f%%", bucket.utilization))
-                    .font(.system(size: 34, weight: .bold, design: .rounded))
+                Spacer(minLength: 0)
+
+                Text(percentLabel(bucket))
+                    .font(.system(size: 38, weight: .bold, design: .rounded))
                     .minimumScaleFactor(0.6)
                     .lineLimit(1)
-                    .foregroundStyle(accentColor)
-                    .frame(maxWidth: .infinity, alignment: .center)
 
-                Text(bucket.displayName)
-                    .font(.system(size: 10, weight: .medium))
+                WidgetProgressBar(value: bucket.utilization / 100, status: bucket.status, height: 6)
+                    .padding(.top, 4)
+
+                Text(bucket.resetLabel.isEmpty ? " " : bucket.resetLabel)   // keeps the bar where it is
+                    .font(.system(size: 10))
                     .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .center)
-                    .padding(.top, 2)
-
-                WidgetProgressBar(value: bucket.utilization / 100, status: bucket.status)
-                    .padding(.top, 8)
-
-                if !bucket.resetLabel.isEmpty {
-                    Text(bucket.resetLabel)
-                        .font(.system(size: 9))
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .center)
-                        .padding(.top, 4)
-                }
-            } else {
-                WidgetNoQuotaView(snapshot: snapshot)
+                    .padding(.top, 6)
             }
-
-            Spacer()
+            .padding(14)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        } else {
+            WidgetNoQuotaView(snapshot: snapshot)
+                .padding(14)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .padding(14)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
@@ -111,257 +106,243 @@ struct WidgetNoQuotaView: View {
     }
 }
 
-// MARK: - Small widget (Seven days) - shows seven_day bucket
+// MARK: - Medium widget - limits on the left, tokens on the right
 
-struct SmallWeeklyWidgetView: View {
-    var snapshot: UsageSnapshot
-
-    private var bucket: QuotaBucket? {
-        snapshot.buckets.first { $0.name == "seven_day" || $0.name == "weekly" }
-    }
-
-    private var accentColor: Color {
-        guard let bucket else { return .cyan }
-        return statusColor(bucket.status)
-    }
-
-    var body: some View {
-        VStack(spacing: 0) {
-            Text("Weekly usage")
-                .font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .center)
-            Spacer()
-
-            if let bucket {
-                Text(String(format: "%.0f%%", bucket.utilization))
-                    .font(.system(size: 34, weight: .bold, design: .rounded))
-                    .minimumScaleFactor(0.6)
-                    .lineLimit(1)
-                    .foregroundStyle(accentColor)
-                    .frame(maxWidth: .infinity, alignment: .center)
-
-                Text(bucket.displayName)
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .center)
-                    .padding(.top, 2)
-
-                WidgetProgressBar(value: bucket.utilization / 100, status: bucket.status)
-                    .padding(.top, 8)
-
-                if !bucket.resetLabel.isEmpty {
-                    Text(bucket.resetLabel)
-                        .font(.system(size: 9))
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .center)
-                        .padding(.top, 4)
-                }
-            } else {
-                WidgetNoQuotaView(snapshot: snapshot)
-            }
-
-            Spacer()
-        }
-        .padding(14)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-}
-
-// MARK: - Medium widget - all buckets + token summary
-
+/// The system decides how large a widget is, and it differs between displays. Where a
+/// list may not fit, the layouts below offer it at several lengths, longest first, and
+/// `ViewThatFits` takes the longest one there is room for.
 struct MediumWidgetView: View {
     var snapshot: UsageSnapshot
 
     var body: some View {
-        HStack(alignment: .center, spacing: 0) {
-            // Left: quota bars
-            VStack(alignment: .leading, spacing: 0) {
-                Text("Rate limits")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                    .padding(.bottom, 8)
+        HStack(alignment: .top, spacing: 0) {
+            // Left: limits
+            VStack(alignment: .leading, spacing: 6) {
+                widgetTitle("Limits")
 
                 if snapshot.buckets.isEmpty {
-                    Spacer()
-                    Text("No quota data")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                    Spacer()
+                    placeholder("No quota data")
                 } else {
-                    ForEach(snapshot.buckets.prefix(3)) { bucket in
-                        WidgetBucketRow(bucket: bucket)
+                    ViewThatFits(in: .vertical) {
+                        limitRows(3)
+                        limitRows(2)
                     }
-                    Spacer(minLength: 0)
+                    .frame(maxHeight: .infinity, alignment: .top)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
-            // Divider
             RoundedRectangle(cornerRadius: 1)
                 .fill(Color.secondary.opacity(0.15))
                 .frame(width: 1)
-                .padding(.vertical, 4)
-                .padding(.horizontal, 10)
+                .padding(.vertical, 2)
+                .padding(.horizontal, 12)
 
-            // Right: token breakdown
-            VStack(alignment: .leading, spacing: 0) {
-                Text("Token breakdown \u{00B7} \(windowLabel(snapshot.windowHours))")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                    .padding(.bottom, 8)
+            // Right: tokens
+            VStack(alignment: .leading, spacing: 6) {
+                widgetTitle("Tokens \u{00B7} \(windowLabel(snapshot.windowHours))")
 
                 if snapshot.byModel.isEmpty {
-                    Spacer()
-                    Text("No activity")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                    Spacer()
+                    placeholder("No activity")
                 } else {
-                    ForEach(snapshot.byModel.prefix(3)) { model in
-                        HStack(spacing: 4) {
-                            Circle()
-                                .fill(modelSwatchColor(model.shortName))
-                                .frame(width: 5, height: 5)
-                            Text(model.shortName)
-                                .font(.system(size: 10))
-                                .lineLimit(1)
-                            Spacer()
-                            Text(model.formattedTotal)
-                                .font(.system(size: 10, design: .monospaced))
-                                .foregroundStyle(.secondary)
-                        }
-                        .padding(.bottom, 4)
+                    ViewThatFits(in: .vertical) {
+                        tokens(models: 3)
+                        tokens(models: 2)
+                        tokens(models: 1)
                     }
+                    .frame(maxHeight: .infinity, alignment: .top)
                 }
-
-                Spacer(minLength: 0)
-
-                HStack(spacing: 8) {
-                    tokenMini(icon: "arrow.up", value: formatTokens(snapshot.inputTokens), color: .cyan)
-                    tokenMini(icon: "arrow.down", value: formatTokens(snapshot.outputTokens), color: .mint)
-                }
-                .padding(.top, 4)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(14)
     }
+
+    private func limitRows(_ count: Int) -> some View {
+        VStack(spacing: 5) {
+            ForEach(snapshot.buckets.prefix(count)) { bucket in
+                WidgetBucketRow(bucket: bucket)
+            }
+        }
+    }
+
+    private func tokens(models count: Int) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            TokenTotal(snapshot: snapshot, size: 17)
+                .padding(.bottom, 4)
+
+            if snapshot.byModel.count > 1 {
+                ModelShareBar(models: snapshot.byModel, height: 5)
+                    .padding(.bottom, 6)
+            }
+
+            VStack(spacing: 4) {
+                ForEach(topModels(snapshot.byModel, rows: count)) { model in
+                    WidgetModelRow(model: model, size: 10)
+                }
+            }
+        }
+    }
+
+    private func placeholder(_ text: String) -> some View {
+        Text(text)
+            .font(.caption2)
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+    }
 }
 
-// MARK: - Large widget - full dashboard with all buckets + detailed breakdown
+// MARK: - Large widget - every limit and the full token breakdown
 
 struct LargeWidgetView: View {
     var snapshot: UsageSnapshot
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            // Header
-            HStack(spacing: 6) {
-                Text("Token Usage Monitor")
-                    .font(.system(size: 12, weight: .semibold))
-                Spacer()
-                Text(windowLabel(snapshot.windowHours))
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(
-                        Capsule()
-                            .fill(Color.secondary.opacity(0.1))
-                    )
-            }
-            .padding(.bottom, 14)
+    /// Older than 15 minutes: the app is probably not running.
+    private var isStale: Bool {
+        snapshot.lastUpdated != .distantPast && snapshot.lastUpdated.timeIntervalSinceNow < -900
+    }
 
-            // Stale data warning (older than 15 minutes)
-            if snapshot.lastUpdated != .distantPast,
-               snapshot.lastUpdated.timeIntervalSinceNow < -900 {
+    var body: some View {
+        // The line of input, output and cache counts goes before the list of models gets short.
+        ViewThatFits(in: .vertical) {
+            content(models: 5, stats: true)
+            content(models: 3, stats: true)
+            content(models: 3, stats: false)
+            content(models: 2, stats: false)
+            content(models: 1, stats: false)
+        }
+        .padding(16)
+    }
+
+    private func content(models count: Int, stats: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Token Usage Monitor")
+                .font(.system(size: 12, weight: .semibold))
+                .padding(.bottom, 10)
+
+            if isStale {
                 HStack(spacing: 4) {
                     Image(systemName: "clock.badge.exclamationmark")
                         .font(.system(size: 9))
                         .foregroundStyle(.orange)
                     Text("Data may be stale - open app to refresh")
                         .font(.system(size: 9))
-                        .foregroundStyle(.orange.opacity(0.8))
+                        .foregroundStyle(.secondary)
                 }
                 .padding(.bottom, 8)
             }
 
-            // Quota section
             if snapshot.buckets.isEmpty {
                 Text("No quota data")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                    .padding(.bottom, 8)
             } else {
-                ForEach(snapshot.buckets) { bucket in
-                    LargeWidgetBucketRow(bucket: bucket)
-                        .padding(.bottom, 10)
+                VStack(spacing: 9) {
+                    ForEach(snapshot.buckets) { bucket in
+                        LargeWidgetBucketRow(bucket: bucket)
+                    }
                 }
             }
 
-            // Separator
             RoundedRectangle(cornerRadius: 1)
                 .fill(Color.secondary.opacity(0.12))
                 .frame(height: 1)
-                .padding(.vertical, 6)
+                .padding(.vertical, 11)
 
-            // Token breakdown
-            Text("Token breakdown")
-                .font(.system(size: 9, weight: .semibold, design: .rounded))
-                .foregroundStyle(.secondary)
-                .padding(.bottom, 8)
+            HStack(alignment: .firstTextBaseline) {
+                widgetTitle("Tokens \u{00B7} \(windowLabel(snapshot.windowHours))")
+                Spacer()
+                if !snapshot.byModel.isEmpty {
+                    Text(formatMessages(snapshot.messageCount))
+                        .font(.system(size: 10))
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .padding(.bottom, 6)
 
             if snapshot.byModel.isEmpty {
                 Text("No activity")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
+                Spacer(minLength: 0)
             } else {
-                ForEach(snapshot.byModel) { model in
-                    HStack(spacing: 6) {
-                        Circle()
-                            .fill(modelSwatchColor(model.shortName))
-                            .frame(width: 6, height: 6)
-                        Text(model.shortName)
-                            .font(.system(size: 11, weight: .medium))
-                        Spacer()
-                        Text(model.formattedTotal)
-                            .font(.system(size: 11, design: .monospaced))
-                            .foregroundStyle(.secondary)
-                        Text("\u{00B7} \(model.messageCount) msg")
-                            .font(.system(size: 9))
-                            .foregroundStyle(Color.secondary.opacity(0.6))
+                TokenTotal(snapshot: snapshot, size: 18)
+                    .padding(.bottom, 7)
+
+                if snapshot.byModel.count > 1 {
+                    ModelShareBar(models: snapshot.byModel)
+                        .padding(.bottom, 9)
+                }
+
+                VStack(spacing: 5) {
+                    ForEach(topModels(snapshot.byModel, rows: count)) { model in
+                        WidgetModelRow(model: model, size: 11, showsMessages: true)
                     }
-                    .padding(.bottom, 4)
+                }
+
+                Spacer(minLength: stats ? 8 : 0)
+
+                if stats {
+                    HStack(spacing: 14) {
+                        tokenStat("Input", snapshot.inputTokens)
+                        tokenStat("Output", snapshot.outputTokens)
+                        tokenStat("Cache", snapshot.cacheTokens)
+                    }
                 }
             }
-
-            Spacer(minLength: 0)
-
-            // Footer: input/output summary
-            HStack(spacing: 14) {
-                tokenMini(icon: "arrow.up", value: formatTokens(snapshot.inputTokens), color: .cyan)
-                tokenMini(icon: "arrow.down", value: formatTokens(snapshot.outputTokens), color: .mint)
-                Spacer()
-                Text("\(snapshot.messageCount) messages")
-                    .font(.system(size: 10))
-                    .foregroundStyle(.secondary)
-            }
         }
-        .padding(16)
     }
 }
 
-// MARK: - Large widget bucket row (more detailed than medium)
+// MARK: - Shared widget components
 
+/// The total for the window, as the one large number of its column.
+private struct TokenTotal: View {
+    let snapshot: UsageSnapshot
+    let size: CGFloat
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 4) {
+            Text(snapshot.formattedTotal)
+                .font(.system(size: size, weight: .bold, design: .rounded))
+            Text("tokens")
+                .font(.system(size: 10))
+                .foregroundStyle(.secondary)
+        }
+    }
+}
+
+private struct WidgetModelRow: View {
+    let model: ModelSnapshot
+    let size: CGFloat
+    var showsMessages = false
+
+    var body: some View {
+        HStack(spacing: 6) {
+            ModelDot(name: model.shortName, size: size - 3)
+            Text(model.shortName)
+                .font(.system(size: size, weight: .medium))
+                .lineLimit(1)
+            Spacer(minLength: 4)
+            Text(model.formattedTotal)
+                .font(.system(size: size))
+                .monospacedDigit()
+            if showsMessages {
+                Text("\u{00B7} \(model.messageCount) msg")
+                    .font(.system(size: 9))
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
+/// A limit in the large widget: name and reset time, percentage, bar.
 struct LargeWidgetBucketRow: View {
     let bucket: QuotaBucket
 
-    private var color: Color { statusColor(bucket.status) }
-
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(alignment: .firstTextBaseline) {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(bucket.displayName)
                     .font(.system(size: 11, weight: .medium))
                 if !bucket.resetLabel.isEmpty {
@@ -370,122 +351,102 @@ struct LargeWidgetBucketRow: View {
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
-                Text(String(format: "%.0f%%", bucket.utilization))
-                    .font(.system(size: 16, weight: .bold, design: .rounded))
-                    .foregroundStyle(color)
+                WidgetStatusGlyph(status: bucket.status)
+                Text(percentLabel(bucket))
+                    .font(.system(size: 15, weight: .bold, design: .rounded))
             }
             WidgetProgressBar(value: bucket.utilization / 100, status: bucket.status)
         }
     }
 }
 
-// MARK: - Shared widget components
+/// A limit in the medium widget: name, percentage, bar.
+struct WidgetBucketRow: View {
+    let bucket: QuotaBucket
 
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(alignment: .firstTextBaseline, spacing: 3) {
+                Text(bucket.displayName)
+                    .font(.system(size: 10))
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                WidgetStatusGlyph(status: bucket.status)
+                Text(percentLabel(bucket))
+                    .font(.system(size: 12, weight: .bold, design: .rounded))
+            }
+            WidgetProgressBar(value: bucket.utilization / 100, status: bucket.status)
+        }
+    }
+}
+
+/// The bar of a limit. Fill and track share the color of the limit's status.
 struct WidgetProgressBar: View {
     let value: Double
     let status: UsageStatus
+    var height: CGFloat = 5
 
     private var gradient: LinearGradient {
+        let colors: [Color]
         switch status {
-        case .normal:
-            return LinearGradient(colors: [.teal, .cyan], startPoint: .leading, endPoint: .trailing)
-        case .warning:
-            return LinearGradient(colors: [.orange, .yellow], startPoint: .leading, endPoint: .trailing)
-        case .critical:
-            return LinearGradient(colors: [.red, .pink], startPoint: .leading, endPoint: .trailing)
+        case .normal:   colors = [.teal, .cyan]
+        case .warning:  colors = [.orange, .yellow]
+        case .critical: colors = [.red, .pink]
         }
+        return LinearGradient(colors: colors, startPoint: .leading, endPoint: .trailing)
     }
 
     var body: some View {
         GeometryReader { geo in
             ZStack(alignment: .leading) {
-                RoundedRectangle(cornerRadius: 3, style: .continuous)
-                    .fill(Color.secondary.opacity(0.12))
-                RoundedRectangle(cornerRadius: 3, style: .continuous)
-                    .fill(gradient)
-                    .frame(width: geo.size.width * min(value, 1))
+                Capsule()
+                    .fill(statusColor(status).opacity(0.16))
+                if value > 0 {
+                    Capsule()
+                        .fill(gradient)
+                        .frame(width: max(height, geo.size.width * min(value, 1)))
+                }
             }
         }
-        .frame(height: 5)
+        .frame(height: height)
     }
 }
 
-struct WidgetBucketRow: View {
-    let bucket: QuotaBucket
-
-    private var color: Color { statusColor(bucket.status) }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            HStack {
-                Text(bucket.displayName)
-                    .font(.system(size: 10))
-                Spacer()
-                Text(String(format: "%.0f%%", bucket.utilization))
-                    .font(.system(size: 12, weight: .bold, design: .rounded))
-                    .foregroundStyle(color)
-            }
-            WidgetProgressBar(value: bucket.utilization / 100, status: bucket.status)
-        }
-        .padding(.bottom, 4)
-    }
-}
-
-// MARK: - App icon for widgets (visible on any background)
-
-struct WidgetAppIcon: View {
-    let size: CGFloat
+/// Marks a limit that is running out, so its state does not depend on color alone.
+struct WidgetStatusGlyph: View {
+    let status: UsageStatus
 
     var body: some View {
-        ZStack {
-            // Outer gradient border - fully opaque so it's visible on any widget background
-            RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
-                .fill(
-                    LinearGradient(
-                        colors: [
-                            Color(red: 0.35, green: 0.2, blue: 0.9),
-                            Color(red: 0.6, green: 0.15, blue: 0.7),
-                            Color(red: 0.85, green: 0.25, blue: 0.55)
-                        ],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                )
-                .frame(width: size, height: size)
-
-            // Inner dark face - opaque black-ish, not semi-transparent
-            RoundedRectangle(cornerRadius: size * 0.2, style: .continuous)
-                .fill(Color(red: 0.1, green: 0.08, blue: 0.14))
-                .frame(width: size * 0.76, height: size * 0.76)
-
-            // Icon - bright gradient so it pops on the dark face
-            Image(systemName: "speedometer")
-                .foregroundStyle(
-                    LinearGradient(
-                        colors: [
-                            Color(red: 0.3, green: 0.9, blue: 0.95),
-                            Color(red: 0.6, green: 0.4, blue: 1.0)
-                        ],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                )
-                .font(.system(size: size * 0.38, weight: .semibold))
+        if status != .normal {
+            Image(systemName: status == .critical ? "exclamationmark.octagon.fill" : "exclamationmark.triangle.fill")
+                .font(.system(size: 9, weight: .semibold))
+                .foregroundStyle(statusColor(status))
+                .accessibilityLabel(status == .critical ? "Critical" : "Warning")
         }
     }
 }
 
 // MARK: - Shared helpers
 
-private func tokenMini(icon: String, value: String, color: Color) -> some View {
-    HStack(spacing: 3) {
-        Image(systemName: icon)
-            .font(.system(size: 8))
-            .foregroundStyle(color)
-        Text(value)
-            .font(.system(size: 9, design: .monospaced))
+private func widgetTitle(_ text: String) -> some View {
+    Text(text)
+        .font(.system(size: 10, weight: .semibold))
+        .foregroundStyle(.secondary)
+        .lineLimit(1)
+}
+
+private func tokenStat(_ label: String, _ value: Int) -> some View {
+    HStack(spacing: 4) {
+        Text(label)
             .foregroundStyle(.secondary)
+        Text(formatTokens(value))
+            .monospacedDigit()
     }
+    .font(.system(size: 10))
+}
+
+private func percentLabel(_ bucket: QuotaBucket) -> String {
+    String(format: "%.0f%%", bucket.utilization)
 }
 
 private func statusColor(_ status: UsageStatus) -> Color {
@@ -493,14 +454,5 @@ private func statusColor(_ status: UsageStatus) -> Color {
     case .normal:   return .cyan
     case .warning:  return .orange
     case .critical: return .red
-    }
-}
-
-
-private func windowLabel(_ hours: Int) -> String {
-    switch hours {
-    case 24: return "24h"
-    case 168: return "7d"
-    default: return "30d"
     }
 }

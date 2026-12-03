@@ -9,8 +9,16 @@ struct AgentWatchersView: View {
 
     /// Height of all session rows together, measured as they are laid out.
     @State private var rowsHeight: CGFloat = 0
+    /// Height of the panel's title bar. The header is exactly as tall, so it shares the
+    /// row of the close button and the list starts below the title bar, not under it.
+    /// It differs between macOS versions, so the panel passes in what it measures.
+    let headerHeight: CGFloat
+
     /// Tallest the list gets before it starts to scroll: about six sessions.
-    private let maxListHeight: CGFloat = 270
+    private static let maxListHeight: CGFloat = 270
+
+    /// Tallest the whole view gets: header, the rule under it, and a full list.
+    static func maxHeight(headerHeight: CGFloat) -> CGFloat { headerHeight + 1 + maxListHeight }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -46,8 +54,9 @@ struct AgentWatchersView: View {
                     .background(Capsule().fill(Color.green))
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
+        .padding(.leading, 30)    // clear of the close button
+        .padding(.trailing, 12)
+        .frame(height: headerHeight)
     }
 
     // MARK: - Empty state
@@ -79,7 +88,7 @@ struct AgentWatchersView: View {
         }
         // A scroll view has no height of its own, which left the panel at the size of its
         // empty state with most sessions out of sight. Give it the height of its rows.
-        .frame(height: min(max(rowsHeight, 1), maxListHeight))
+        .frame(height: min(max(rowsHeight, 1), Self.maxListHeight))
     }
 }
 
@@ -120,8 +129,8 @@ private struct SessionRow: View {
             .padding(.horizontal, 8)
             .padding(.vertical, 6)
             .background(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .fill(Color.primary.opacity(0.04))
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(Color.primary.opacity(0.055))
             )
             .contentShape(Rectangle())
         }

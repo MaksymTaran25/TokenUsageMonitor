@@ -52,12 +52,12 @@
 ## Features
 
 - **Menu bar app** - live percentage display of your current rate limit usage
-- **Every limit Claude reports** - current session, weekly, and the weekly limit for a single model (for example "Weekly · Fable") when your plan has one
+- **Every limit Claude reports** - current session, weekly, and the weekly limit for a single model (for example Fable) when your plan has one, each with the time left until it resets
 - **Three widget sizes** - small, medium, and large desktop widgets via WidgetKit
 - **Weekly widget** - dedicated small widget for seven-day usage tracking
-- **Token breakdown** - per-model stats parsed from local Claude logs; works without signing in
-- **Monthly summary** - 30-day cumulative token and message counts
-- **Customizable layout** - show/hide and drag-to-reorder sections in the menu bar popover
+- **Token breakdown** - total, share of each model, and input, output and cache counts, parsed from local Claude logs; works without signing in
+- **Last 30 days** - cumulative token and message counts
+- **Customizable layout** - show, hide and reorder sections in the menu bar popover
 - **Time windows** - switch between 24h, 7-day, and 30-day views for token stats
 - **Rate limit handling** - graceful fallback when API returns 429, shows last known data
 - **Auto-refresh** - polls usage data every 5 minutes in the background
@@ -153,7 +153,7 @@ The transcripts also grow into gigabytes, nearly all of it conversation content.
 ```
 Shared/                              # Compiled into the app, the widget and the tests
 ├── UsageData.swift                  # Models and pure helpers
-├── SharedUI.swift                   # Model colors
+├── SharedUI.swift                   # Model colors and the share-of-models bar
 ├── Constants.swift
 └── AppLogger.swift                  # OSLog categories
 TokenUsageMonitor/                   # Menu bar app
@@ -165,6 +165,8 @@ TokenUsageMonitor/                   # Menu bar app
 ├── OAuthCredentials.swift           # Decoding Claude Code's credentials document
 ├── KeychainStore.swift              # Read-only Keychain access through /usr/bin/security
 ├── MenuBarView.swift                # Popover UI
+├── LimitViews.swift                 # Limit cards and their meters
+├── PopoverStyle.swift               # Card, text styles and segmented control the popover shares
 ├── SettingsManager.swift            # Preferences
 ├── ThemeManager.swift               # Color themes
 ├── NotificationService.swift        # Threshold notifications

@@ -61,6 +61,13 @@ struct QuotaBucket: Codable, Identifiable {
         }
     }
 
+    /// What the limit covers, for a row inside the weekly group: "All models", "Fable".
+    var scopeName: String {
+        if name == "seven_day" { return "All models" }
+        guard isScopedWeekly else { return displayName }
+        return Self.sentenceCase(String(name.dropFirst(Self.scopedWeeklyPrefix.count)))
+    }
+
     /// "custom_limit" becomes "Custom limit".
     private static func sentenceCase(_ name: String) -> String {
         let spaced = name.replacingOccurrences(of: "_", with: " ")
@@ -73,12 +80,16 @@ struct QuotaBucket: Codable, Identifiable {
         return .normal
     }
 
-    var resetLabel: String {
+    var resetLabel: String { resetLabel(now: Date()) }
+
+    /// Time left until the limit resets, in the two largest units that matter:
+    /// "Resets in 1d 23h", "Resets in 4h 56m", "Resets in 8m". Empty without a reset time.
+    func resetLabel(now: Date) -> String {
         guard let resetsAt else { return "" }
-        let seconds = Int(resetsAt.timeIntervalSinceNow)
-        guard seconds > 0 else { return "Resetting soon" }
-        let h = seconds / 3600
-        let m = (seconds % 3600) / 60
+        let minutes = Int(resetsAt.timeIntervalSince(now)) / 60
+        guard minutes > 0 else { return "Resetting soon" }
+        let d = minutes / 1440, h = (minutes % 1440) / 60, m = minutes % 60
+        if d > 0 { return "Resets in \(d)d \(h)h" }
         if h > 0 { return "Resets in \(h)h \(m)m" }
         return "Resets in \(m)m"
     }
@@ -117,6 +128,26 @@ struct ModelSnapshot: Codable, Identifiable {
     }
 }
 
+/// The models to list when there is room for `rows` rows only.
+///
+/// All of them when they fit. Otherwise the largest ones, with the rest added up in a
+/// last row named after how many it stands for ("3 others"), so the rows still account
+/// for every token. With a single row there is no room for that, and it is the largest model.
+func topModels(_ models: [ModelSnapshot], rows: Int) -> [ModelSnapshot] {
+    guard models.count > rows, rows > 0 else { return rows > 0 ? models : [] }
+    guard rows > 1 else { return Array(models.prefix(1)) }
+
+    let rest = models.dropFirst(rows - 1)
+    let others = ModelSnapshot(
+        model:        "\(rest.count) others",
+        totalTokens:  rest.reduce(0) { $0 + $1.totalTokens },
+        inputTokens:  rest.reduce(0) { $0 + $1.inputTokens },
+        outputTokens: rest.reduce(0) { $0 + $1.outputTokens },
+        messageCount: rest.reduce(0) { $0 + $1.messageCount }
+    )
+    return models.prefix(rows - 1) + [others]
+}
+
 // MARK: - Combined snapshot
 
 struct UsageSnapshot: Codable {
@@ -133,6 +164,10 @@ struct UsageSnapshot: Codable {
 
     var primaryBucket: QuotaBucket? { buckets.first { $0.name == "five_hour" } ?? buckets.first }
     var formattedTotal: String      { formatTokens(totalTokens) }
+
+    /// Tokens written to or read from the prompt cache: the part of the total that is
+    /// neither input nor output, and on most days by far the largest part.
+    var cacheTokens: Int { max(0, totalTokens - inputTokens - outputTokens) }
 
     static let placeholder = UsageSnapshot(
         buckets: [],
@@ -184,6 +219,29 @@ func isVersion(_ candidate: String, newerThan current: String) -> Bool {
         if ai != bi { return ai > bi }
     }
     return false
+}
+
+/// The window token counts cover, as a label: "24h", "7d", "30d".
+func windowLabel(_ hours: Int) -> String {
+    switch hours {
+    case 24:  return "24h"
+    case 168: return "7d"
+    default:  return "30d"
+    }
+}
+
+/// The same window in words, to finish a sentence: "24 hours", "7 days", "30 days".
+func windowPhrase(_ hours: Int) -> String {
+    switch hours {
+    case 24:  return "24 hours"
+    case 168: return "7 days"
+    default:  return "30 days"
+    }
+}
+
+/// A message count with its noun: "1 message", "4,338 messages".
+func formatMessages(_ n: Int) -> String {
+    "\(n.formatted()) \(n == 1 ? "message" : "messages")"
 }
 
 /// Compact token count: 999, 16k, 1.5M, 1.25B.

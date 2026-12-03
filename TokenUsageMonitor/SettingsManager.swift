@@ -28,7 +28,7 @@ final class SettingsManager: ObservableObject {
         "five_hour":           "Current session",
         "seven_day":           "Weekly limits",
         "extra_usage":         "Extra usage",
-        "monthly_card":        "Monthly summary",
+        "monthly_card":        "Last 30 days",
         "token_breakdown":     "Token breakdown"
     ]
 

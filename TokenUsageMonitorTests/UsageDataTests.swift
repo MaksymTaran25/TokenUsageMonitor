@@ -102,6 +102,45 @@ final class UsageDataTests: XCTestCase {
         XCTAssertEqual(makeBucket("monthly").displayName,      "Monthly")
     }
 
+    // MARK: - QuotaBucket.scopeName
+
+    func testBucketScopeName_weeklyLimits_sayWhatTheyCover() {
+        XCTAssertEqual(makeBucket("seven_day").scopeName,        "All models")
+        XCTAssertEqual(makeBucket("seven_day_fable").scopeName,  "Fable")
+        XCTAssertEqual(makeBucket("seven_day_opus_5").scopeName, "Opus 5")
+    }
+
+    func testBucketScopeName_otherLimits_keepTheirName() {
+        XCTAssertEqual(makeBucket("five_hour").scopeName,   "Current session")
+        XCTAssertEqual(makeBucket("extra_usage").scopeName, "Extra usage")
+    }
+
+    // MARK: - QuotaBucket.resetLabel
+
+    func testResetLabel_usesTheTwoLargestUnits() {
+        XCTAssertEqual(resetLabel(in: 47 * 3600 + 34 * 60), "Resets in 1d 23h")
+        XCTAssertEqual(resetLabel(in: 6 * 86400 + 59 * 60), "Resets in 6d 0h")
+        XCTAssertEqual(resetLabel(in: 4 * 3600 + 56 * 60),  "Resets in 4h 56m")
+        XCTAssertEqual(resetLabel(in: 3600),                "Resets in 1h 0m")
+        XCTAssertEqual(resetLabel(in: 8 * 60 + 59),         "Resets in 8m")
+    }
+
+    func testResetLabel_changesUnitExactlyAtTheBoundary() {
+        XCTAssertEqual(resetLabel(in: 24 * 3600 - 1), "Resets in 23h 59m")
+        XCTAssertEqual(resetLabel(in: 24 * 3600),     "Resets in 1d 0h")
+        XCTAssertEqual(resetLabel(in: 3600 - 1),      "Resets in 59m")
+    }
+
+    func testResetLabel_lessThanAMinuteLeft_orPast_isResettingSoon() {
+        XCTAssertEqual(resetLabel(in: 59),   "Resetting soon")
+        XCTAssertEqual(resetLabel(in: 0),    "Resetting soon")
+        XCTAssertEqual(resetLabel(in: -300), "Resetting soon")
+    }
+
+    func testResetLabel_withoutAResetTime_isEmpty() {
+        XCTAssertEqual(makeBucket("five_hour").resetLabel(now: Date()), "")
+    }
+
     // MARK: - QuotaBucket.status
 
     func testBucketStatus_normal() {
@@ -178,6 +217,65 @@ final class UsageDataTests: XCTestCase {
         XCTAssertNil(snap.primaryBucket)
     }
 
+    // MARK: - UsageSnapshot.cacheTokens
+
+    func testCacheTokens_isWhatIsNeitherInputNorOutput() {
+        var snapshot = makeSnapshot(buckets: [])
+        snapshot.totalTokens = 39_300_000
+        snapshot.inputTokens = 380
+        snapshot.outputTokens = 370_000
+        XCTAssertEqual(snapshot.cacheTokens, 38_929_620)
+        XCTAssertEqual(snapshot.inputTokens + snapshot.outputTokens + snapshot.cacheTokens, snapshot.totalTokens)
+    }
+
+    func testCacheTokens_neverNegative() {
+        var snapshot = makeSnapshot(buckets: [])
+        snapshot.totalTokens = 10
+        snapshot.inputTokens = 8
+        snapshot.outputTokens = 8
+        XCTAssertEqual(snapshot.cacheTokens, 0)
+    }
+
+    // MARK: - topModels
+
+    func testTopModels_allFit_unchanged() {
+        let models = makeModels([50, 30, 20])
+        XCTAssertEqual(topModels(models, rows: 3).map(\.model), models.map(\.model))
+        XCTAssertEqual(topModels(models, rows: 5).map(\.model), models.map(\.model))
+    }
+
+    func testTopModels_tooMany_foldsTheRestIntoOneRow() {
+        let rows = topModels(makeModels([50, 30, 15, 4, 1]), rows: 3)
+        XCTAssertEqual(rows.map(\.model), ["claude-model-0", "claude-model-1", "3 others"])
+        XCTAssertEqual(rows.map(\.totalTokens), [50, 30, 20])
+        XCTAssertEqual(rows[2].messageCount, 3)
+        XCTAssertEqual(rows[2].shortName, "3 others")
+        XCTAssertEqual(rows.reduce(0) { $0 + $1.totalTokens }, 100, "the rows still account for every token")
+    }
+
+    func testTopModels_singleRow_isTheLargestModel() {
+        XCTAssertEqual(topModels(makeModels([50, 30, 20]), rows: 1).map(\.model), ["claude-model-0"])
+    }
+
+    func testTopModels_noRows_orNoModels_isEmpty() {
+        XCTAssertTrue(topModels(makeModels([50, 30]), rows: 0).isEmpty)
+        XCTAssertTrue(topModels([], rows: 3).isEmpty)
+    }
+
+    // MARK: - Labels
+
+    func testWindowLabelAndPhrase() {
+        XCTAssertEqual([24, 168, 720].map(windowLabel),  ["24h", "7d", "30d"])
+        XCTAssertEqual([24, 168, 720].map(windowPhrase), ["24 hours", "7 days", "30 days"])
+    }
+
+    func testFormatMessages_singularAndPlural() {
+        XCTAssertEqual(formatMessages(0), "0 messages")
+        XCTAssertEqual(formatMessages(1), "1 message")
+        XCTAssertEqual(formatMessages(2), "2 messages")
+        XCTAssertEqual(formatMessages(4338), "\(4338.formatted()) messages")
+    }
+
     // MARK: - UsageSnapshot JSON round-trip
 
     func testSnapshotCodable_roundTrip() throws {
@@ -213,6 +311,19 @@ final class UsageDataTests: XCTestCase {
 
     private func makeBucket(_ name: String, utilization: Double = 0) -> QuotaBucket {
         QuotaBucket(name: name, utilization: utilization, resetsAt: nil)
+    }
+
+    /// The label of a limit that resets `seconds` from a fixed moment.
+    private func resetLabel(in seconds: TimeInterval) -> String {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        return QuotaBucket(name: "seven_day", utilization: 0, resetsAt: now.addingTimeInterval(seconds)).resetLabel(now: now)
+    }
+
+    /// One model per total, each with one message.
+    private func makeModels(_ totals: [Int]) -> [ModelSnapshot] {
+        totals.enumerated().map { index, total in
+            ModelSnapshot(model: "claude-model-\(index)", totalTokens: total, inputTokens: 0, outputTokens: 0, messageCount: 1)
+        }
     }
 
     private func makeModel(_ model: String) -> ModelSnapshot {
