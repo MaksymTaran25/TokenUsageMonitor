@@ -17,16 +17,11 @@ import Foundation
 import OSLog
 
 enum CredentialError: Error, LocalizedError {
+    /// No usable access token in the Keychain item or in the credentials file.
     case notFound
-    case malformed
 
     var errorDescription: String? {
-        switch self {
-        case .notFound:
-            return "Claude Code credentials not found.\nRun claude in Terminal and sign in with /login."
-        case .malformed:
-            return "Could not read Claude Code credentials.\nTry /logout and /login in Claude Code."
-        }
+        "Not signed in. Run claude in Terminal and sign in with /login."
     }
 }
 

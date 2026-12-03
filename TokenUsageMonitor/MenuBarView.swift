@@ -23,12 +23,16 @@ struct MenuBarView: View {
 
             if showSettings {
                 settingsPanel
-            } else if let err = dm.errorMessage {
-                errorView(err)
-            } else if dm.snapshot.buckets.isEmpty && dm.isLoading {
+            } else if isFirstLoad {
                 loadingView
             } else {
-                if dm.isRateLimited {
+                // A quota problem (not signed in, offline, rate limited) is shown above the
+                // data instead of replacing it: token counts come from local logs and
+                // stay valid without the API.
+                if let err = dm.errorMessage {
+                    errorView(err)
+                        .padding(.bottom, 8)
+                } else if dm.isRateLimited {
                     rateLimitedBanner
                 }
                 // Render sections in user-configured order
@@ -38,8 +42,8 @@ struct MenuBarView: View {
                 }
             }
 
-            // Only show window picker when actual data is displayed (not on login/error/settings screens)
-            if !showSettings && dm.errorMessage == nil && !(dm.snapshot.buckets.isEmpty && dm.isLoading) {
+            // The window picker belongs to the data, so it is hidden with it.
+            if !showSettings && !isFirstLoad {
                 windowPicker
                     .padding(.top, 12)
             }
@@ -48,6 +52,11 @@ struct MenuBarView: View {
         }
         .padding(16)
         .frame(width: 320)
+    }
+
+    /// True until the first refresh after a fresh install finishes: nothing to show yet.
+    private var isFirstLoad: Bool {
+        dm.isLoading && dm.snapshot.lastUpdated == .distantPast
     }
 
     // MARK: - Header

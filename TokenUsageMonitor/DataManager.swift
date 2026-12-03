@@ -22,6 +22,10 @@ final class DataManager: ObservableObject {
     /// Guards against overlapping refresh calls from timer + notification + manual.
     private var isRefreshing = false
 
+    /// Token totals for every selectable window, from the last pass over the logs.
+    /// Keeping all of them makes switching windows instant and free of network calls.
+    private var usageByWindow: [Int: UsageSnapshot] = [:]
+
     init() {
         loadFromFile()
         Task { await refresh() }
@@ -54,20 +58,16 @@ final class DataManager: ObservableObject {
             return
         }
         isRefreshing = true
-
         isLoading = true
-        errorMessage = nil
 
-        // One pass over the logs serves both the selected window and the 30-day summary.
-        let hours = windowHours
+        // One pass over the logs yields every window. Which one is shown is decided only
+        // when the snapshot is built, so a window picked while this runs is honoured.
         let parseTask = Task.detached(priority: .utility) {
-            parseUsage(windows: [hours, Constants.Time.hours30d])
+            parseUsage(windows: Constants.Time.validWindows)
         }
 
         let fetchResult = await fetchBuckets()
-        let parsed = await parseTask.value
-        let tokenData = parsed[hours] ?? .placeholder
-        let monthlyData = parsed[Constants.Time.hours30d] ?? .placeholder
+        usageByWindow = await parseTask.value
 
         // Update rate-limited flag based on this fetch
         switch fetchResult {
@@ -75,7 +75,8 @@ final class DataManager: ObservableObject {
             Logger.data.info("Refresh succeeded - \(buckets.count) bucket(s)")
             consecutiveRateLimits = 0
             isRateLimited = false
-            snapshot = makeSnapshot(buckets: buckets, tokenData: tokenData, monthlyData: monthlyData)
+            errorMessage = nil
+            snapshot = makeSnapshot(buckets: buckets)
             let settings = SettingsManager.shared
             if settings.notificationsEnabled {
                 NotificationService.shared.check(
@@ -88,14 +89,15 @@ final class DataManager: ObservableObject {
             consecutiveRateLimits += 1
             Logger.data.warning("Rate limited (consecutive: \(self.consecutiveRateLimits))")
             isRateLimited = true
-            snapshot = makeSnapshot(buckets: snapshot.buckets, tokenData: tokenData, monthlyData: monthlyData)
+            errorMessage = nil
+            snapshot = makeSnapshot(buckets: snapshot.buckets)
             startTimer() // restart with backoff delay
         case .error(let msg):
             Logger.data.error("Refresh error: \(msg)")
             consecutiveRateLimits = 0
             isRateLimited = false
             errorMessage = msg
-            snapshot = makeSnapshot(buckets: snapshot.buckets, tokenData: tokenData, monthlyData: monthlyData)
+            snapshot = makeSnapshot(buckets: snapshot.buckets)
         }
 
         isLoading = false
@@ -105,11 +107,17 @@ final class DataManager: ObservableObject {
     }
 
     func setWindow(_ hours: Int) {
-        Task { @MainActor in
-            windowHours = hours
-            SettingsManager.shared.windowHours = hours
-            await refresh()
+        windowHours = hours
+        SettingsManager.shared.windowHours = hours
+
+        guard usageByWindow[hours] != nil else {
+            // Nothing parsed yet: the refresh that is running, or this one, picks the window up.
+            Task { await refresh() }
+            return
         }
+        snapshot = makeSnapshot(buckets: snapshot.buckets, lastUpdated: snapshot.lastUpdated)
+        saveToFile(snapshot)
+        WidgetCenter.shared.reloadAllTimelines()
     }
 
     // MARK: - OAuth fetch
@@ -125,8 +133,6 @@ final class DataManager: ObservableObject {
             let creds = try OAuthManager.shared.loadCredentials()
             let buckets = try await UsageAPI.fetchBuckets(accessToken: creds.accessToken)
             return .success(buckets)
-        } catch CredentialError.notFound {
-            return .error("Not signed in. Run claude in Terminal and sign in with /login.")
         } catch UsageAPIError.rateLimited {
             return .rateLimited
         } catch UsageAPIError.unauthorized {
@@ -147,7 +153,10 @@ final class DataManager: ObservableObject {
         }
     }
 
-    private func makeSnapshot(buckets: [QuotaBucket], tokenData: UsageSnapshot, monthlyData: UsageSnapshot) -> UsageSnapshot {
+    /// Combines quota buckets with the token totals of the window that is selected right now.
+    private func makeSnapshot(buckets: [QuotaBucket], lastUpdated: Date = Date()) -> UsageSnapshot {
+        let tokenData   = usageByWindow[windowHours] ?? .placeholder
+        let monthlyData = usageByWindow[Constants.Time.hours30d] ?? .placeholder
         return UsageSnapshot(
             buckets:         sortedBuckets(buckets),
             totalTokens:     tokenData.totalTokens,
@@ -156,7 +165,7 @@ final class DataManager: ObservableObject {
             messageCount:    tokenData.messageCount,
             byModel:         tokenData.byModel,
             windowHours:     windowHours,
-            lastUpdated:     Date(),
+            lastUpdated:     lastUpdated,
             monthlyTokens:   monthlyData.totalTokens,
             monthlyMessages: monthlyData.messageCount
         )
