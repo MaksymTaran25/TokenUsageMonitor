@@ -86,16 +86,15 @@ final class UpdateService: ObservableObject {
             updateTask.executableURL = URL(fileURLWithPath: "/bin/bash")
             updateTask.arguments = ["-c", """
                 sleep 1.5
-                /bin/cp -Rf "$1" "$2/"
-                STATUS=$?
-                /usr/bin/hdiutil detach "$3" -quiet 2>/dev/null
-                if [ $STATUS -eq 0 ]; then
+                if /bin/cp -Rf "$1" "$2/"; then
+                    /usr/bin/hdiutil detach "$3" -quiet 2>/dev/null
                     /usr/bin/open "$4"
                 else
+                    # Leave the disk image mounted and show it, so the app can be dragged over by hand.
                     /usr/bin/open "$3"
                 fi
                 """,
-                "--",          // end of bash options
+                "update",      // $0, the name bash reports the script under
                 newAppPath,    // $1
                 installDir,    // $2
                 mountPoint,    // $3
