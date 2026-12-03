@@ -94,11 +94,11 @@ Requirements: Xcode 16+, [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`bre
 ```bash
 git clone https://github.com/MaksymTaran25/TokenUsageMonitor.git
 cd TokenUsageMonitor
-./build.sh        # builds the .app
-./build.sh dmg    # builds and packages into a DMG
+DEVELOPMENT_TEAM=<your-team-id> ./build.sh        # builds the signed .app
+DEVELOPMENT_TEAM=<your-team-id> ./build.sh dmg    # builds and packages into a DMG
 ```
 
-Or open in Xcode manually:
+`build.sh` signs the app, so it needs an Apple Developer team ID. Without one, run it from Xcode instead:
 
 ```bash
 ./generate.sh     # generates project and opens Xcode
@@ -135,7 +135,7 @@ After launching, add widgets by right-clicking the desktop → **Edit Widgets** 
 
 ### Counting tokens accurately
 
-Adding up every `usage` object in the transcripts gives a number about three times too high. Claude Code writes one line per content block of a response (a text block, each tool call, and so on), every one of those lines repeats the usage of the whole response, and resuming a session copies earlier lines into a new file.
+Adding up every `usage` object in the transcripts gives a number two to three times too high (3.1x over 30 days on the logs this was measured on, 2.4x over 24 hours). Claude Code writes one line per content block of a response (a text block, each tool call, and so on), every one of those lines repeats the usage of the whole response, and resuming a session copies earlier lines into a new file.
 
 The parser therefore counts each response once, keyed on `message.id` + `requestId`, and keeps the final count when a streamed response was logged with a partial one first. Totals are input + output + cache-write + cache-read tokens.
 
@@ -168,7 +168,8 @@ TokenUsageMonitor/                   # Menu bar app
 ├── ThemeManager.swift               # Color themes
 ├── NotificationService.swift        # Threshold notifications
 ├── LaunchAtLoginService.swift
-├── UpdateService.swift              # Update check and install
+├── UpdateService.swift              # Update check, download and hand-over
+├── UpdateInstaller.swift            # The step that swaps the installed app for the new one
 ├── AgentProcessMatcher.swift        # Recognises Claude Code sessions in the process table
 ├── AgentWatchersService.swift       # Polls for sessions, focuses their windows
 └── AgentWatchersView.swift
@@ -193,7 +194,7 @@ Run the tests from the command line (this is what CI runs on every push):
 xcodegen generate && xcodebuild test -scheme TokenUsageMonitor -destination 'platform=macOS' -only-testing:TokenUsageMonitorTests CODE_SIGNING_ALLOWED=NO
 ```
 
-The suite covers the transcript parser (de-duplication, windows, malformed input), every usage-response shape the endpoint has returned, credentials decoding, session detection against real `ps` output, and the formatting helpers. It uses temporary directories and fixture data, so it needs no Claude account.
+The suite covers the transcript parser (de-duplication, windows, malformed input), every usage-response shape the endpoint has returned, credentials decoding, session detection against real `ps` output, the updater's install step (run for real against throwaway folders), and the formatting helpers. It uses temporary directories and fixture data, so it needs no Claude account.
 
 ## Troubleshooting
 

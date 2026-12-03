@@ -5,9 +5,11 @@ All notable changes to Token Usage Monitor are documented here.
 ## [Unreleased]
 
 ### Fixed
-- Token and message counts were about three times too high. Claude Code logs one line per content block of a response and each line repeats the whole response's usage; the parser now counts every response once (keyed on message id + request id) and uses the final count for streamed responses
+- Token and message counts were two to three times too high. Claude Code logs one line per content block of a response and each line repeats the whole response's usage; the parser now counts every response once (keyed on message id + request id) and uses the final count for streamed responses
 - Token counts stay visible when quota data is unavailable (not signed in, offline, rate limited). The problem is shown as a banner above them instead of replacing the whole popover
 - Totals of a billion tokens or more read "1.25B" instead of "1249.2M", and model names are shortened for every Claude family ("Fable 5.2"), not only Opus, Sonnet and Haiku
+- Updating no longer copies the new version into the old app bundle, which left behind any file the new version had dropped and broke the bundle's code signature. The new app is staged next to the old one and swapped in, and a failed update leaves the installed app untouched
+- Small widgets say "No quota data - open the app for details" when the app is running but has no quota, instead of telling you to open an app that is already open
 - Menu bar icon now appears reliably when the app is launched at login
 - The usage request sends a real `User-Agent` (app name, version and repository) instead of a placeholder
 - CI reported success even when tests failed; the workflow now fails on a failing test or build
@@ -23,7 +25,7 @@ All notable changes to Token Usage Monitor are documented here.
 - App version is defined once in `project.yml`
 
 ### Added
-- Unit tests for the parser, usage-response decoding, credentials decoding, session detection and formatting (81 tests)
+- Unit tests for the parser, usage-response decoding, credentials decoding, session detection, the updater's install step and formatting (87 tests)
 - Widgets say "Open the app to sync" when they have no data, and the large widget flags data older than 15 minutes
 
 ---
